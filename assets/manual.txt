@@ -1,0 +1,121 @@
+- - - - - - - -
+Enviar
+- - - - - - - -
+1.clic izquierdo
+a.envia contenido al chat
+b.sostenido = cambia entre ingles y español
+2.clic central = elimina el contenido del area de chat
+3.clic derecho = envia como comentario (antepone /me)
+4.scroll y deslizar
+a.muestra (sin fijar) y ocultar el panel
+b.cambia entre emojis, usuarios y salas
+- - - - - - - - - - - - - - -
+Selector Emoji o emoticon
+- - - - - - - - - - - - - - -
+1.clic izquierdo
+a.muestra y oculta emojis o emoticons
+b.sostenido = cambia entre emojis y emoticons
+2.clic central = muestra y oculta listas de usuarios y salas
+3.clic derecho = envia archivo
+- - - - - - - - - - -
+Emoji o emoticon
+- - - - - - - - - - -
+1.clic izquierdo = elige
+2.clic central = elimina de recientes
+3.clic derecho
+a.en emoji o emoticon = fija panel para elegir mas de uno
+b.en categoria = muestra categoria recientes
+4.swipe y scroll cambia entre categorias
+- - - - - -
+usuarios
+- - - - - -
+1.clic izquierdo = enviar mensaje privado y sostenido citar o responder
+2.clic central = ignorar y ocultar
+3.clic derecho = menu para enviar archivo y quitar ignorar
+- - - - - -
+caja
+- - - - - -
+1.clic izquierdo = sostenido y doble para seleccionar y copiar
+2.clic central = pegar
+3.clic derecho = pegar
+4.scroll y deslizar = muestra historial y remover contenido
+- - - - - -
+Mensaje
+- - - - - -
+1.clic izquierdo = sostenido y doble para seleccionar y copiar
+2.clic central = ocultar
+3.clic derecho = traducir
+- - - - - - - - - - - - - - -
+lista servidores y salas
+- - - - - - - - - - - - - - -
+1.clic izquierdo = abrir
+2.clic central = salir y ocultar
+3.clic derecho = menu para conectar, desconectar, salas y remover contenido
+- - - - - - - - -
+configuracion
+- - - - - - - - -
+1.agregar, editar o eliminar servidores
+2.aceptar y rechazar mensajes privados
+3.cambiar estilos y colores de la aplicacion
+4.mostrar iconos y reacciones en los usuarios y mensajes
+=== EN ===
+- - - - - - - -
+Send
+- - - - - - - -
+1.left click
+a.sends content to chat
+b.hold = switches between English and Spanish
+2.middle click = clears chat area content
+3.right click = sends as action (prepends /me)
+4.scroll and swipe
+a.shows (unpinned) and hides panel
+b.switches between emojis, users and channels
+- - - - - - - - - - - - - - -
+Emoji or emoticon picker
+- - - - - - - - - - - - - - -
+1.left click
+a.shows and hides emojis or emoticons
+b.hold = switches between emojis and emoticons
+2.middle click = shows and hides user and channel lists
+3.right click = sends file
+- - - - - - - - - - -
+Emoji or emoticon
+- - - - - - - - - - -
+1.left click = picks item
+2.middle click = removes from recents
+3.right click
+a.on emoji or emoticon = pins panel to pick more than one
+b.on category = shows recents category
+4.swipe and scroll switches between categories
+- - - - - -
+users
+- - - - - -
+1.left click = sends private message and hold quotes or replies
+2.middle click = ignores and hides
+3.right click = menu to send file and unignore
+- - - - - -
+box
+- - - - - -
+1.left click = hold and double click to select and copy
+2.middle click = paste
+3.right click = paste
+4.scroll and swipe = shows history and removes content
+- - - - - -
+Message
+- - - - - -
+1.left click = hold and double click to select and copy
+2.middle click = hide
+3.right click = translate
+- - - - - - - - - - - - - - -
+servers and channels list
+- - - - - - - - - - - - - - -
+1.left click = open
+2.middle click = leave and hide
+3.right click = menu to connect, disconnect, channels and remove content
+- - - - - -
+settings
+- - - - - -
+1.add, edit or remove servers
+2.accept and reject private messages
+3.change app styles and colors
+4.show icons and reactions on users and messages

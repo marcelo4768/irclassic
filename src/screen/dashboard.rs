@@ -67,6 +67,7 @@ pub struct AddServerForm {
     pub delay: String,
     pub channels: String,
     pub post_command: String,
+    #[allow(dead_code)]
     pub error: Option<String>,
     pub field_ids: [iced::widget::Id; 9],
     pub focused_field: usize,
@@ -120,6 +121,7 @@ fn save_chat_border_line(enabled: bool) {
     let _ = std::fs::write(path, if enabled { "1" } else { "0" });
 }
 
+#[allow(dead_code)]
 pub fn load_wallpaper_tab_label() -> &'static str {
     match load_wallpaper_mode() {
         WallpaperMode::Image(_, _) => "Imagen",
@@ -232,6 +234,7 @@ pub fn apply_wallpaper_color_override(base: &Theme) -> Theme {
     base.clone()
 }
 
+#[allow(dead_code)]
 pub fn load_buttons_auto_hide() -> bool {
     let path = mode_data_file("buttons_auto_hide.txt");
     std::fs::read_to_string(path)
@@ -308,13 +311,15 @@ fn save_terminal_skin(enabled: bool) {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TerminalZoneMode {
+pub enum ZoneMode
+ {
     On,
     Auto,
     Off,
 }
 
-impl TerminalZoneMode {
+impl ZoneMode
+ {
     pub fn label(self) -> &'static str {
         match self {
             Self::On => "On",
@@ -348,107 +353,7 @@ impl TerminalZoneMode {
     }
 }
 
-pub fn load_terminal_topic_mode() -> TerminalZoneMode {
-    let path = environment::data_dir().join("terminal_zone_topic.txt");
-    std::fs::read_to_string(path)
-        .map_or(TerminalZoneMode::On, |s| TerminalZoneMode::from_code(&s))
-}
 
-fn save_terminal_topic_mode(mode: TerminalZoneMode) {
-    let path = environment::data_dir().join("terminal_zone_topic.txt");
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let _ = std::fs::write(path, mode.to_code());
-}
-
-pub fn load_terminal_buttons_mode() -> TerminalZoneMode {
-    let path = environment::data_dir().join("terminal_zone_buttons.txt");
-    std::fs::read_to_string(path)
-        .map_or(TerminalZoneMode::On, |s| TerminalZoneMode::from_code(&s))
-}
-
-fn save_terminal_buttons_mode(mode: TerminalZoneMode) {
-    let path = environment::data_dir().join("terminal_zone_buttons.txt");
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let _ = std::fs::write(path, mode.to_code());
-}
-
-pub fn load_terminal_panel_mode() -> TerminalZoneMode {
-    let path = environment::data_dir().join("terminal_zone_panel.txt");
-    match std::fs::read_to_string(path)
-        .map_or(TerminalZoneMode::On, |s| TerminalZoneMode::from_code(&s))
-    {
-        TerminalZoneMode::Auto => TerminalZoneMode::Auto,
-        _ => TerminalZoneMode::On,
-    }
-}
-
-fn save_terminal_panel_mode(mode: TerminalZoneMode) {
-    let path = environment::data_dir().join("terminal_zone_panel.txt");
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let _ = std::fs::write(path, mode.to_code());
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TerminalEmojisMode {
-    All,
-    On,
-    Off,
-}
-
-impl TerminalEmojisMode {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::All => "All",
-            Self::On => "On",
-            Self::Off => "Off",
-        }
-    }
-
-    pub fn next(self) -> Self {
-        match self {
-            Self::All => Self::On,
-            Self::On => Self::Off,
-            Self::Off => Self::All,
-        }
-    }
-
-    fn from_code(s: &str) -> Self {
-        match s.trim().to_ascii_lowercase().as_str() {
-            "on" | "1" => Self::On,
-            "off" | "0" => Self::Off,
-            _ => Self::All,
-        }
-    }
-
-    fn to_code(self) -> &'static str {
-        match self {
-            Self::All => "all",
-            Self::On => "on",
-            Self::Off => "off",
-        }
-    }
-}
-
-pub fn load_terminal_emojis_mode() -> TerminalEmojisMode {
-    let path = environment::data_dir().join("terminal_emojis_mode.txt");
-    std::fs::read_to_string(path).map_or(TerminalEmojisMode::All, |s| {
-        TerminalEmojisMode::from_code(&s)
-    })
-}
-
-fn save_terminal_emojis_mode(mode: TerminalEmojisMode) {
-    let path = environment::data_dir().join("terminal_emojis_mode.txt");
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let _ = std::fs::write(path, mode.to_code());
-}
 
 pub fn emoticons_enabled() -> bool {
     let path = environment::data_dir().join("use_emoticons.txt");
@@ -502,19 +407,6 @@ impl InboxMode {
     }
 }
 
-pub fn load_terminal_inbox_mode() -> InboxMode {
-    let path = environment::data_dir().join("terminal_zone_inbox.txt");
-    std::fs::read_to_string(path)
-        .map_or(InboxMode::Always, |s| InboxMode::from_code(&s))
-}
-
-fn save_terminal_inbox_mode(mode: InboxMode) {
-    let path = environment::data_dir().join("terminal_zone_inbox.txt");
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let _ = std::fs::write(path, mode.to_code());
-}
 
 pub fn load_graphical_inbox_mode() -> InboxMode {
     let path = environment::data_dir().join("graphical_zone_inbox.txt");
@@ -533,7 +425,8 @@ fn save_graphical_inbox_mode(mode: InboxMode) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GraphicalEmojisMode {
     Right,
-    Middle,
+    MiddleRight,
+    MiddleLeft,
     Left,
     Off,
 }
@@ -542,7 +435,8 @@ impl GraphicalEmojisMode {
     pub fn label(self) -> &'static str {
         match self {
             Self::Right => "Right",
-            Self::Middle => "Middle",
+            Self::MiddleRight => "Middle Right",
+            Self::MiddleLeft => "Middle Left",
             Self::Left => "Left",
             Self::Off => "Off",
         }
@@ -550,8 +444,9 @@ impl GraphicalEmojisMode {
 
     pub fn next(self) -> Self {
         match self {
-            Self::Right => Self::Middle,
-            Self::Middle => Self::Left,
+            Self::Right => Self::MiddleRight,
+            Self::MiddleRight => Self::MiddleLeft,
+            Self::MiddleLeft => Self::Left,
             Self::Left => Self::Off,
             Self::Off => Self::Right,
         }
@@ -559,7 +454,8 @@ impl GraphicalEmojisMode {
 
     fn from_code(s: &str) -> Self {
         match s.trim().to_ascii_lowercase().as_str() {
-            "middle" => Self::Middle,
+            "middle_right" | "middle" => Self::MiddleRight,
+            "middle_left" => Self::MiddleLeft,
             "left" => Self::Left,
             "off" | "0" => Self::Off,
             _ => Self::Right,
@@ -569,7 +465,8 @@ impl GraphicalEmojisMode {
     fn to_code(self) -> &'static str {
         match self {
             Self::Right => "right",
-            Self::Middle => "middle",
+            Self::MiddleRight => "middle_right",
+            Self::MiddleLeft => "middle_left",
             Self::Left => "left",
             Self::Off => "off",
         }
@@ -590,6 +487,110 @@ fn save_graphical_emojis_mode(mode: GraphicalEmojisMode) {
     }
     let _ = std::fs::write(path, mode.to_code());
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SendButtonMode {
+    Right,
+    Left,
+    Off,
+}
+impl SendButtonMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Right => "Right",
+            Self::Left => "Left",
+            Self::Off => "Off",
+        }
+    }
+    pub fn next(self) -> Self {
+        match self {
+            Self::Right => Self::Left,
+            Self::Left => Self::Off,
+            Self::Off => Self::Right,
+        }
+    }
+    fn from_code(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "left" => Self::Left,
+            "off" | "0" => Self::Off,
+            _ => Self::Right,
+        }
+    }
+    fn to_code(self) -> &'static str {
+        match self {
+            Self::Right => "right",
+            Self::Left => "left",
+            Self::Off => "off",
+        }
+    }
+}
+pub fn load_send_button_mode() -> SendButtonMode {
+    let path = environment::data_dir().join("send_button_mode.txt");
+    std::fs::read_to_string(path)
+        .map_or(SendButtonMode::Right, |s| SendButtonMode::from_code(&s))
+}
+fn save_send_button_mode(mode: SendButtonMode) {
+    let path = environment::data_dir().join("send_button_mode.txt");
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(path, mode.to_code());
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppLang {
+    En,
+    Es,
+}
+
+impl AppLang {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::En => "EN",
+            Self::Es => "ES",
+        }
+    }
+}
+
+pub fn load_app_lang() -> AppLang {
+    let path = environment::data_dir().join("app_lang.txt");
+    match std::fs::read_to_string(path) {
+        Ok(s) if matches!(
+            s.trim().to_ascii_lowercase().as_str(),
+            "es" | "español" | "spanish"
+        ) => AppLang::Es,
+        _ => AppLang::En,
+    }
+}
+
+fn save_app_lang(lang: AppLang) {
+    let path = environment::data_dir().join("app_lang.txt");
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(
+        path,
+        match lang {
+            AppLang::En => "en",
+            AppLang::Es => "es",
+        },
+    );
+}
+
+pub fn toggle_app_lang() -> AppLang {
+    let next = match load_app_lang() {
+        AppLang::En => AppLang::Es,
+        AppLang::Es => AppLang::En,
+    };
+    save_app_lang(next);
+    next
+}
+
+pub fn tr(en: &'static str, es: &'static str) -> &'static str {
+    match load_app_lang() {
+        AppLang::En => en,
+        AppLang::Es => es,
+    }
+}
 
 pub fn load_graphical_nick_button() -> bool {
     let path = environment::data_dir().join("graphical_nick_button.txt");
@@ -606,13 +607,17 @@ fn save_graphical_nick_button(enabled: bool) {
     let _ = std::fs::write(path, if enabled { "1" } else { "0" });
 }
 
-pub fn load_graphical_topic_mode() -> TerminalZoneMode {
+pub fn load_graphical_topic_mode() -> ZoneMode
+ {
     let path = environment::data_dir().join("graphical_zone_topic.txt");
     std::fs::read_to_string(path)
-        .map_or(TerminalZoneMode::Off, |s| TerminalZoneMode::from_code(&s))
+        .map_or(ZoneMode
+::Off, |s| ZoneMode
+::from_code(&s))
 }
 
-fn save_graphical_topic_mode(mode: TerminalZoneMode) {
+fn save_graphical_topic_mode(mode: ZoneMode
+) {
     let path = environment::data_dir().join("graphical_zone_topic.txt");
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -647,17 +652,24 @@ pub fn save_panel_side(side: ButtonsSide) {
     );
 }
 
-pub fn load_graphical_panel_mode() -> TerminalZoneMode {
+pub fn load_graphical_panel_mode() -> ZoneMode
+ {
     let path = environment::data_dir().join("graphical_zone_panel.txt");
     match std::fs::read_to_string(path)
-        .map_or(TerminalZoneMode::On, |s| TerminalZoneMode::from_code(&s))
+        .map_or(ZoneMode
+::On, |s| ZoneMode
+::from_code(&s))
     {
-        TerminalZoneMode::Auto => TerminalZoneMode::Auto,
-        _ => TerminalZoneMode::On,
+        ZoneMode
+::Auto => ZoneMode
+::Auto,
+        _ => ZoneMode
+::On,
     }
 }
 
-fn save_graphical_panel_mode(mode: TerminalZoneMode) {
+fn save_graphical_panel_mode(mode: ZoneMode
+) {
     let path = environment::data_dir().join("graphical_zone_panel.txt");
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -714,13 +726,17 @@ pub fn save_buttons_side(side: ButtonsSide) {
     );
 }
 
-pub fn load_graphical_buttons_mode() -> TerminalZoneMode {
+pub fn load_graphical_buttons_mode() -> ZoneMode
+ {
     let path = environment::data_dir().join("graphical_zone_buttons.txt");
     std::fs::read_to_string(path)
-        .map_or(TerminalZoneMode::On, |s| TerminalZoneMode::from_code(&s))
+        .map_or(ZoneMode
+::On, |s| ZoneMode
+::from_code(&s))
 }
 
-fn save_graphical_buttons_mode(mode: TerminalZoneMode) {
+fn save_graphical_buttons_mode(mode: ZoneMode
+) {
     let path = environment::data_dir().join("graphical_zone_buttons.txt");
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -951,6 +967,7 @@ pub fn is_right_subview_open() -> bool {
 }
 
 
+#[allow(dead_code)]
 pub fn display_theme(base: &Theme) -> Theme {
     if terminal_skin_enabled() {
         build_terminal_theme(base)
@@ -1876,16 +1893,15 @@ pub struct Dashboard {
     pub chat_border_line: bool,
     pub buttons_auto_hide: bool,
     pub terminal_skin: bool,
-    pub terminal_topic_mode: TerminalZoneMode,
-    pub terminal_buttons_mode: TerminalZoneMode,
-    pub terminal_panel_mode: TerminalZoneMode,
-    pub terminal_inbox_mode: InboxMode,
-    pub terminal_emojis_mode: TerminalEmojisMode,
-    pub graphical_topic_mode: TerminalZoneMode,
-    pub graphical_panel_mode: TerminalZoneMode,
-    pub graphical_buttons_mode: TerminalZoneMode,
+    pub graphical_topic_mode: ZoneMode
+,
+    pub graphical_panel_mode: ZoneMode
+,
+    pub graphical_buttons_mode: ZoneMode
+,
     pub graphical_inbox_mode: InboxMode,
     pub graphical_emojis_mode: GraphicalEmojisMode,
+    pub send_button_mode: SendButtonMode,
     pub graphical_nick_button: bool,
     pub graphical_line_skin: bool,
     pub title_bar_mode: TitleBarMode,
@@ -2006,16 +2022,12 @@ pub enum Message {
     WallpaperToggleLine,
     ToggleButtonsAutoHide,
     ToggleTerminalSkin,
-    CycleTerminalTopicMode,
-    CycleTerminalButtonsMode,
-    CycleTerminalPanelMode,
-    CycleTerminalInboxMode,
-    CycleTerminalEmojisMode,
     CycleGraphicalTopicMode,
     CycleGraphicalPanelMode,
     CycleGraphicalButtonsMode,
     CycleGraphicalInboxMode,
     CycleGraphicalEmojisMode,
+    CycleSendButtonMode,
     ToggleGraphicalNickButton,
     ToggleGraphicalLineSkin,
     CycleTitleBarMode,
@@ -2183,7 +2195,8 @@ impl Dashboard {
             pending_focus_frames: 2,
             nicklist_auto_hide: matches!(
                 load_graphical_panel_mode(),
-                TerminalZoneMode::Auto
+                ZoneMode
+::Auto
             ),
             auto_focused_initial_channel: false,
             buffer_history: VecDeque::new(),
@@ -2213,19 +2226,16 @@ impl Dashboard {
             chat_border_line: load_chat_border_line(),
             buttons_auto_hide: matches!(
                 load_graphical_buttons_mode(),
-                TerminalZoneMode::Auto
+                ZoneMode
+::Auto
             ),
             terminal_skin: terminal_skin_enabled(),
-            terminal_topic_mode: load_terminal_topic_mode(),
-            terminal_buttons_mode: load_terminal_buttons_mode(),
-            terminal_panel_mode: load_terminal_panel_mode(),
-            terminal_inbox_mode: load_terminal_inbox_mode(),
-            terminal_emojis_mode: load_terminal_emojis_mode(),
             graphical_topic_mode: load_graphical_topic_mode(),
             graphical_panel_mode: load_graphical_panel_mode(),
             graphical_buttons_mode: load_graphical_buttons_mode(),
             graphical_inbox_mode: load_graphical_inbox_mode(),
             graphical_emojis_mode: load_graphical_emojis_mode(),
+            send_button_mode: load_send_button_mode(),
             graphical_nick_button: load_graphical_nick_button(),
             graphical_line_skin: load_graphical_line_skin(),
             title_bar_mode: load_title_bar_mode(),
@@ -4416,7 +4426,7 @@ impl Dashboard {
                     save_wallpaper_mode(&self.wallpaper_mode);
                     return (Task::none(), None);
                 }
-                if let Some(c) = parse_hex_color(&self.wallpaper_color_input) {
+                if let Some(_c) = parse_hex_color(&self.wallpaper_color_input) {
                     let hex = self.wallpaper_color_input.trim().to_string();
                     self.wallpaper_mode = WallpaperMode::Color(hex, chat_only);
                     save_wallpaper_mode(&self.wallpaper_mode);
@@ -4567,61 +4577,12 @@ impl Dashboard {
                 save_buttons_auto_hide(self.buttons_auto_hide);
                 return (Task::none(), None);
             }
-            Message::CycleTerminalTopicMode => {
-                self.terminal_topic_mode = self.terminal_topic_mode.next();
-                save_terminal_topic_mode(self.terminal_topic_mode);
-                return (Task::none(), None);
-            }
-            Message::CycleTerminalButtonsMode => {
-                let mut side = load_buttons_side();
-                self.terminal_buttons_mode = match self.title_bar_mode {
-                    TitleBarMode::On => {
-                        if self.terminal_buttons_mode == TerminalZoneMode::Off {
-                            side = side.next();
-                            save_buttons_side(side);
-                        }
-                        self.terminal_buttons_mode.next()
-                    }
-                    TitleBarMode::Off => match self.terminal_buttons_mode {
-                        TerminalZoneMode::On => TerminalZoneMode::Auto,
-                        _ => {
-                            side = side.next();
-                            save_buttons_side(side);
-                            TerminalZoneMode::On
-                        }
-                    },
-                };
-                save_terminal_buttons_mode(self.terminal_buttons_mode);
-                return (Task::none(), None);
-            }
-            Message::CycleTerminalPanelMode => {
-                let mut side = load_panel_side();
-                self.terminal_panel_mode = match self.terminal_panel_mode {
-                    TerminalZoneMode::On => TerminalZoneMode::Auto,
-                    _ => {
-                        side = side.next();
-                        save_panel_side(side);
-                        TerminalZoneMode::On
-                    }
-                };
-                save_terminal_panel_mode(self.terminal_panel_mode);
-                return (Task::none(), None);
-            }
-            Message::CycleTerminalInboxMode => {
-                self.terminal_inbox_mode = self.terminal_inbox_mode.next();
-                save_terminal_inbox_mode(self.terminal_inbox_mode);
-                return (Task::none(), None);
-            }
-            Message::CycleTerminalEmojisMode => {
-                self.terminal_emojis_mode = self.terminal_emojis_mode.next();
-                save_terminal_emojis_mode(self.terminal_emojis_mode);
-                return (Task::none(), None);
-            }
             Message::CycleGraphicalTopicMode => {
                 self.graphical_topic_mode = self.graphical_topic_mode.next();
                 save_graphical_topic_mode(self.graphical_topic_mode);
                 let enabled =
-                    !matches!(self.graphical_topic_mode, TerminalZoneMode::Off);
+                    !matches!(self.graphical_topic_mode, ZoneMode
+::Off);
                 let show_muted = self.buffer_settings.show_muted;
                 self.buffer_settings = dashboard::BufferSettings::default();
                 self.buffer_settings.show_muted = show_muted;
@@ -4637,16 +4598,20 @@ impl Dashboard {
             Message::CycleGraphicalPanelMode => {
                 let mut side = load_panel_side();
                 self.graphical_panel_mode = match self.graphical_panel_mode {
-                    TerminalZoneMode::On => TerminalZoneMode::Auto,
+                    ZoneMode
+::On => ZoneMode
+::Auto,
                     _ => {
                         side = side.next();
                         save_panel_side(side);
-                        TerminalZoneMode::On
+                        ZoneMode
+::On
                     }
                 };
                 save_graphical_panel_mode(self.graphical_panel_mode);
                 self.nicklist_auto_hide =
-                    matches!(self.graphical_panel_mode, TerminalZoneMode::Auto);
+                    matches!(self.graphical_panel_mode, ZoneMode
+::Auto);
                 for (_, _, pane) in self.panes.iter_mut() {
                     match &mut pane.buffer {
                         Buffer::Channel(channel) => {
@@ -4664,7 +4629,8 @@ impl Dashboard {
                 let mut side = load_buttons_side();
                 self.graphical_buttons_mode = match self.title_bar_mode {
                     TitleBarMode::On => {
-                        if self.graphical_buttons_mode == TerminalZoneMode::Off
+                        if self.graphical_buttons_mode == ZoneMode
+::Off
                         {
                             side = side.next();
                             save_buttons_side(side);
@@ -4672,18 +4638,22 @@ impl Dashboard {
                         self.graphical_buttons_mode.next()
                     }
                     TitleBarMode::Off => match self.graphical_buttons_mode {
-                        TerminalZoneMode::On => TerminalZoneMode::Auto,
+                        ZoneMode
+::On => ZoneMode
+::Auto,
                         _ => {
                             side = side.next();
                             save_buttons_side(side);
-                            TerminalZoneMode::On
+                            ZoneMode
+::On
                         }
                     },
                 };
                 save_graphical_buttons_mode(self.graphical_buttons_mode);
                 self.buttons_auto_hide = matches!(
                     self.graphical_buttons_mode,
-                    TerminalZoneMode::Auto
+                    ZoneMode
+::Auto
                 );
                 save_buttons_auto_hide(self.buttons_auto_hide);
                 return (Task::none(), None);
@@ -4696,6 +4666,11 @@ impl Dashboard {
             Message::CycleGraphicalEmojisMode => {
                 self.graphical_emojis_mode = self.graphical_emojis_mode.next();
                 save_graphical_emojis_mode(self.graphical_emojis_mode);
+                return (Task::none(), None);
+            }
+            Message::CycleSendButtonMode => {
+                self.send_button_mode = self.send_button_mode.next();
+                save_send_button_mode(self.send_button_mode);
                 return (Task::none(), None);
             }
             Message::ToggleGraphicalNickButton => {
@@ -4712,17 +4687,15 @@ impl Dashboard {
                 self.title_bar_mode = self.title_bar_mode.next();
                 save_title_bar_mode(self.title_bar_mode);
                 if self.title_bar_mode == TitleBarMode::Off {
-                    if self.graphical_buttons_mode == TerminalZoneMode::Off {
-                        self.graphical_buttons_mode = TerminalZoneMode::Auto;
+                    if self.graphical_buttons_mode == ZoneMode
+::Off {
+                        self.graphical_buttons_mode = ZoneMode
+::Auto;
                         save_graphical_buttons_mode(
                             self.graphical_buttons_mode,
                         );
                         self.buttons_auto_hide = true;
                         save_buttons_auto_hide(true);
-                    }
-                    if self.terminal_buttons_mode == TerminalZoneMode::Off {
-                        self.terminal_buttons_mode = TerminalZoneMode::Auto;
-                        save_terminal_buttons_mode(self.terminal_buttons_mode);
                     }
                 }
                 return (Task::none(), None);
@@ -4755,7 +4728,8 @@ impl Dashboard {
                 };
                 self.buttons_auto_hide = matches!(
                     load_graphical_buttons_mode(),
-                    TerminalZoneMode::Auto
+                    ZoneMode
+::Auto
                 );
                 self.title_bar_mode = load_title_bar_mode();
                 self.custom_theme_bg_input = load_custom_theme_hexes().0;
@@ -7004,6 +6978,33 @@ impl Dashboard {
             }
             buffer::Event::PanelSetting(ps) => {
                 use crate::buffer::right_panel::PanelSetting as PS;
+                if !matches!(ps, PS::OpenConfigEditor) {
+                    for (_, _, p) in self.panes.iter_mut() {
+                        if let Buffer::ConfigEditor(ed) = &mut p.buffer {
+                            ed.discard_unsaved();
+                        }
+                    }
+                }
+                let logs_exit_task = if !matches!(ps, PS::OpenLogs)
+                    && self.panes.get_focused().is_some_and(|(_, _, p)| {
+                        matches!(p.buffer, Buffer::Logs(_))
+                    }) {
+                    if self.panes.len() == 1
+                        && let Some(last_channel) = self.last_channel.clone()
+                    {
+                        self.open_buffer(
+                            data::Buffer::Upstream(last_channel),
+                            BufferAction::ReplacePane,
+                            clients,
+                            storage,
+                            config,
+                        )
+                    } else {
+                        self.close_pane(clients, storage, config, window, id)
+                    }
+                } else {
+                    Task::none()
+                };
                 let msg = match ps {
                     PS::ToggleMode => Message::ToggleTerminalSkin,
                     PS::ToggleLineSkin => Message::ToggleGraphicalLineSkin,
@@ -7103,11 +7104,19 @@ impl Dashboard {
                         self.allow_messages_mode.next(),
                     ),
                     PS::OpenConfigEditor => {
+                        self.close_all_right_subviews();
+                        self.set_focused_right_panel_mode(
+                            crate::buffer::right_panel::Mode::Config,
+                        );
                         Message::Sidebar(sidebar::Message::Replace(
                             buffer::Internal::ConfigEditor.into(),
                         ))
                     }
                     PS::OpenLogs => {
+                        self.close_all_right_subviews();
+                        self.set_focused_right_panel_mode(
+                            crate::buffer::right_panel::Mode::Config,
+                        );
                         Message::Sidebar(sidebar::Message::Replace(
                             buffer::Internal::Logs.into(),
                         ))
@@ -7118,6 +7127,11 @@ impl Dashboard {
                     PS::CycleInbox => Message::CycleGraphicalInboxMode,
                     PS::CycleTitleBar => Message::CycleTitleBarMode,
                     PS::CycleEmojis => Message::CycleGraphicalEmojisMode,
+                    PS::CycleSend => Message::CycleSendButtonMode,
+                    PS::ToggleAppLang => {
+                        toggle_app_lang();
+                        return (Task::none(), None);
+                    }
                     PS::OpenAddServers => {
                         Message::Sidebar(sidebar::Message::OpenAddServer)
                     }
@@ -7125,7 +7139,7 @@ impl Dashboard {
                         Message::Sidebar(sidebar::Message::OpenEmptyBuffer)
                     }
                 };
-                return (Task::done(msg), None);
+                return (Task::batch([logs_exit_task, Task::done(msg)]), None);
             }
             buffer::Event::Close => {
                         return (self.refocus_pane(), None);
@@ -9392,7 +9406,8 @@ impl Dashboard {
             pending_focus_frames: 2,
             nicklist_auto_hide: matches!(
                 load_graphical_panel_mode(),
-                TerminalZoneMode::Auto
+                ZoneMode
+::Auto
             ),
             auto_focused_initial_channel: false,
             buffer_history: VecDeque::new(),
@@ -9422,19 +9437,16 @@ impl Dashboard {
             chat_border_line: load_chat_border_line(),
             buttons_auto_hide: matches!(
                 load_graphical_buttons_mode(),
-                TerminalZoneMode::Auto
+                ZoneMode
+::Auto
             ),
             terminal_skin: terminal_skin_enabled(),
-            terminal_topic_mode: load_terminal_topic_mode(),
-            terminal_buttons_mode: load_terminal_buttons_mode(),
-            terminal_panel_mode: load_terminal_panel_mode(),
-            terminal_inbox_mode: load_terminal_inbox_mode(),
-            terminal_emojis_mode: load_terminal_emojis_mode(),
             graphical_topic_mode: load_graphical_topic_mode(),
             graphical_panel_mode: load_graphical_panel_mode(),
             graphical_buttons_mode: load_graphical_buttons_mode(),
             graphical_inbox_mode: load_graphical_inbox_mode(),
             graphical_emojis_mode: load_graphical_emojis_mode(),
+            send_button_mode: load_send_button_mode(),
             graphical_nick_button: load_graphical_nick_button(),
             graphical_line_skin: load_graphical_line_skin(),
             title_bar_mode: load_title_bar_mode(),
@@ -11273,7 +11285,7 @@ impl Dashboard {
     fn view_right_subview
 <'a>(
         &'a self,
-        clients: &'a client::Map,
+        _clients: &'a client::Map,
         config: &'a Config,
         _theme: &'a Theme,
     ) -> Element<'a, Message> {
@@ -11517,7 +11529,8 @@ impl Dashboard {
             .style(qs_box_style);
 
         let qs_buttons_off =
-            self.graphical_buttons_mode == TerminalZoneMode::Off;
+            self.graphical_buttons_mode == ZoneMode
+::Off;
 
         let top_bar: Element<'a, RightSubviewMsg
 > = if qs_buttons_off {
@@ -11933,11 +11946,6 @@ impl Dashboard {
                 .on_press(msg)
                 .into()
             };
-
-            let can_submit = !form.name.trim().is_empty()
-                || !form.server.trim().is_empty()
-                || !form.nickname.trim().is_empty()
-                || !form.channels.trim().is_empty();
 
             let can_submit = !form.name.trim().is_empty()
                 || !form.server.trim().is_empty()
@@ -12759,7 +12767,7 @@ impl Dashboard {
             .style(qs_box_style);
             let cur_leaked: &'static str =
                 Box::leak(cur_fam.clone().into_boxed_str());
-            let active_font_box: Element<'_, RightSubviewMsg
+            let _active_font_box: Element<'_, RightSubviewMsg
 > = container(
                 container(
                     text(cur_fam)
@@ -14302,10 +14310,12 @@ fn save_notificaciones_mode(mode: NotificacionesMode) {
     let _ = std::fs::write(path, code);
 }
 
+#[allow(dead_code)]
 pub fn notificaciones_enabled() -> bool {
     load_notificaciones_mode() == NotificacionesMode::On
 }
 
+#[allow(dead_code)]
 pub fn is_server_messages_enabled_in_config() -> bool {
     let path = Config::path();
     let Ok(content) = std::fs::read_to_string(path) else {

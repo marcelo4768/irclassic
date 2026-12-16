@@ -21,68 +21,6 @@ static WINK_LOGO_HANDLE: LazyLock<image::Handle> = LazyLock::new(|| {
     )
 });
 
-const USER_MANUAL_BODY: &str = "\
-- - - - - - - -
-Enviar
-- - - - - - - -
-1.clic izquierdo
-    a.envia contenido al chat
-    b.sostenido = cambia entre ingles y español
-2.clic central = elimina el contenido del area de chat
-3.clic derecho = envia como comentario (antepone /me)
-4.scroll y deslizar
-    a.muestra (sin fijar) y ocultar el panel
-    b.cambia entre emojis, usuarios y salas
-- - - - - - - - - - - - - - -
-Selector Emoji o emoticon
-- - - - - - - - - - - - - - -
-1.clic izquierdo
-    a.muestra y oculta emojis o emoticons
-    b.sostenido = cambia entre emojis y emoticons
-2.clic central = muestra y oculta listas de usuarios y salas
-3.clic derecho = envia archivo
-- - - - - - - - - - -
-Emoji o emoticon
-- - - - - - - - - - -
-1.clic izquierdo = elige
-2.clic central = elimina de recientes
-3.clic derecho
-    a.en emoji o emoticon = fija panel para elegir mas de uno
-    b.en categoria = muestra categoria recientes
-4.swipe y scroll cambia entre categorias
-- - - - - -
-usuarios
-- - - - - -
-1.clic izquierdo = enviar mensaje privado y sostenido citar o responder
-2.clic central = ignorar y ocultar
-3.clic derecho = menu para enviar archivo y quitar ignorar
-- - - - - -
-caja
-- - - - - -
-1.clic izquierdo = sostenido y doble para seleccionar y copiar
-2.clic central = pegar
-3.clic derecho = pegar
-4.scroll y deslizar = muestra historial y remover contenido
-- - - - - -
-Mensaje
-- - - - - -
-1.clic izquierdo = sostenido y doble para seleccionar y copiar
-2.clic central = ocultar
-3.clic derecho = traducir
-- - - - - - - - - - - - - - -
-lista servidores y salas
-- - - - - - - - - - - - - - -
-1.clic izquierdo = abrir
-2.clic central = salir y ocultar
-3.clic derecho = menu para conectar, desconectar, salas y remover contenido
-- - - - - - - - -
-configuracion
-- - - - - - - - -
-1.agregar, editar o eliminar servidores
-2.aceptar y rechazar mensajes privados
-3.cambiar estilos y colores de la aplicacion
-4.mostrar iconos y reacciones en los usuarios y mensajes";
-
 use crate::Theme;
 use crate::screen::dashboard::sidebar;
 use crate::widget::Element;
@@ -108,6 +46,7 @@ pub enum Event {
     ToggleFullscreenWindow,
     CloseWindow,
     DragWindow,
+    PanelSetting(crate::buffer::right_panel::PanelSetting),
 }
 
 #[derive(Debug, Clone)]
@@ -116,7 +55,6 @@ pub struct Empty {
     pub dummy_server: Server,
     pub scroll_id: iced::widget::Id,
     pub manual_only: bool,
-    pub lang_es: bool,
 }
 
 impl Default for Empty {
@@ -134,7 +72,6 @@ impl Empty {
             dummy_server: Server::from(std::sync::Arc::<str>::from("")),
             scroll_id: iced::widget::Id::unique(),
             manual_only: false,
-            lang_es: false,
         }
     }
 
@@ -301,7 +238,9 @@ impl Empty {
                 super::right_panel::Action::MenuSaveAndReloadConfig => {
                     (Task::none(), None)
                 }
-                super::right_panel::Action::PanelSetting(_) => (Task::none(), None),
+                super::right_panel::Action::PanelSetting(ps) => {
+                    (Task::none(), Some(Event::PanelSetting(ps)))
+                }
             },
             Message::ScrollToManual(y) => (
                 iced::widget::operation::scroll_to(
@@ -315,7 +254,7 @@ impl Empty {
                 None,
             ),
             Message::ToggleAutoLang => {
-                self.lang_es = !self.lang_es;
+                crate::screen::dashboard::toggle_app_lang();
                 (Task::none(), None)
             }
         }
@@ -375,13 +314,12 @@ pub fn view<'a>(
     let center_prompt = responsive(move |size| -> Element<'a, Message> {
         let hero_h = (size.height - 68.0).max(340.0);
 
-        let use_es = crate::screen::dashboard::load_translate_mode()
-            == crate::screen::dashboard::TranslateMode::Auto
-            && state.lang_es;
+        let use_es = crate::screen::dashboard::load_app_lang()
+            == crate::screen::dashboard::AppLang::Es;
         let welcome_title = if use_es {
             "Bienvenido a IRClassic"
         } else {
-            "Welcom to IRClassic"
+            "Welcome to IRClassic"
         };
         let press_label = if use_es {
             "Pulsa para empezar"
@@ -400,13 +338,10 @@ pub fn view<'a>(
         .style(crate::theme::container::buffer_text_input)
         .into();
 
-        let bubble_prompt: Element<'a, Message> =
-            if crate::screen::dashboard::load_translate_mode()
-                == crate::screen::dashboard::TranslateMode::Auto
-            {
+        let bubble_prompt: Element<'a, Message> = {
                 let lang_btn = button(
                     container(
-                        text(if state.lang_es { "ES" } else { "EN" })
+                        text(if use_es { "ES" } else { "EN" })
                             .size(11)
                             .font(crate::font::PRIMARY.clone())
                             .style(crate::theme::text::primary),
@@ -451,8 +386,6 @@ pub fn view<'a>(
                         .align_y(alignment::Vertical::Bottom),
                 ]
                 .into()
-            } else {
-                bubble_base
             };
 
         let start_button = circle_icon_btn(
@@ -473,8 +406,22 @@ pub fn view<'a>(
         .align_x(alignment::Horizontal::Center)
         .align_y(alignment::Vertical::Center);
 
+        let manual_label = if use_es {
+            "Manual de usuario"
+        } else {
+            "User Manual"
+        };
+        let raw_manual = include_str!("../../assets/manual.txt");
+        let (manual_es, manual_en) = raw_manual
+            .split_once("=== EN ===")
+            .unwrap_or((raw_manual, raw_manual));
+        let manual_body = if use_es {
+            manual_es.trim()
+        } else {
+            manual_en.trim()
+        };
         let manual_title = button(
-            row![text("User Manual"), text("▼")]
+            row![text(manual_label), text("▼")]
                 .spacing(9)
                 .align_y(iced::Alignment::Center),
         )
@@ -510,7 +457,7 @@ pub fn view<'a>(
         let page = if state.manual_only {
             column![
                 Space::new().height(24),
-                container(text(USER_MANUAL_BODY)).width(720),
+                container(text(manual_body)).width(720),
                 Space::new().height(20),
                 wink_button,
                 Space::new().height(48),
@@ -522,7 +469,7 @@ pub fn view<'a>(
                 hero_box,
                 manual_title,
                 Space::new().height(56),
-                container(text(USER_MANUAL_BODY)).width(720),
+                container(text(manual_body)).width(720),
                 Space::new().height(20),
                 wink_button,
                 Space::new().height(48),

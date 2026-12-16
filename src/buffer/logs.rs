@@ -2,11 +2,11 @@ use data::buffer::BuffersContext;
 use data::history::{self, model, storage};
 use data::message::{self, Limit, Temporal};
 use data::{Config, Image, client, preview};
-use iced::widget::{self, button, container, row, stack, text, text_editor};
+use iced::widget::{self, button, container, row, text, text_editor};
 use iced::{Alignment, Length, Size, Task, padding};
 
 use super::{context_menu, scroll_view};
-use crate::widget::{Element, decorate, tooltip};
+use crate::widget::{Element, decorate};
 use crate::{Theme, font, theme};
 
 pub const ARROW_SCROLL_STEP: f32 = 38.0;
@@ -24,6 +24,12 @@ pub enum Message {
     DragWindow,
     ScrollBy(f32),
     CopySelection,
+    RightPanel(crate::buffer::right_panel::Action),
+    ToggleContentSearch,
+    ContentSearchChanged(String),
+    ContentSearchNext,
+    PanelModeBuffers,
+    PanelModeConfig,
 }
 
 pub enum Event {
@@ -39,11 +45,14 @@ pub enum Event {
     ToggleFullscreenWindow,
     CloseWindow,
     DragWindow,
+    PanelSetting(crate::buffer::right_panel::PanelSetting),
 }
 
 pub fn view<'a>(
     state: &'a Logs,
+    clients: &'a client::Map,
     _models: &'a model::Manager,
+    sidebar: &'a crate::screen::dashboard::sidebar::Sidebar,
     config: &'a Config,
     theme: &'a Theme,
     _channels_context: &'a dyn context_menu::ChannelsContext,
@@ -65,37 +74,48 @@ pub fn view<'a>(
         .unwrap_or(228.0)
         .max(228.0);
 
+    let line_skin = crate::screen::dashboard::line_skin_enabled();
     let circle_btn = |glyph: &'static str,
                       action: Message|
      -> Element<'a, Message> {
         button(
             container(
                 text(glyph)
-                    .size(13)
+                    .size(16)
                     .line_height(iced::widget::text::LineHeight::Relative(1.0))
-                    .style(|_| iced::widget::text::Style {
-                        color: Some(iced::Color::BLACK),
-                    }),
+                    .style(theme::text::primary),
             )
             .width(Length::Fill)
             .height(Length::Fill)
             .align_x(Alignment::Center)
             .align_y(Alignment::Center),
         )
-        .width(26)
-        .height(26)
+        .width(32)
+        .height(32)
         .padding(0)
         .style(move |theme: &Theme, status| {
-            let mut bg = theme.styles().general.background;
             let hovered = matches!(status, button::Status::Hovered);
+            if line_skin {
+                return button::Style {
+                    background: None,
+                    text_color: if hovered {
+                        yellow
+                    } else {
+                        theme.styles().text.primary.color
+                    },
+                    border: iced::Border::default(),
+                    ..Default::default()
+                };
+            }
+            let mut bg = theme.styles().general.background;
             if hovered {
                 bg.a = 0.85;
             }
             button::Style {
                 background: Some(bg.into()),
-                text_color: iced::Color::BLACK,
+                text_color: theme.styles().text.primary.color,
                 border: iced::Border {
-                    radius: 13.0.into(),
+                    radius: 16.0.into(),
                     width: if hovered { 1.5 } else { 0.0 },
                     color: if hovered {
                         yellow
@@ -132,64 +152,23 @@ pub fn view<'a>(
     .align_y(Alignment::Center);
 
     let header_box = container(header_row)
-        .width(Length::Fixed(panel_width))
-        .padding(5)
-        .style(theme::container::buffer_text_input);
-
-    let top_bar = iced::widget::mouse_area(
-        container(header_box)
-            .width(Length::Fill)
-            .padding(padding::top(8).right(8).left(8).bottom(0))
-            .align_x(iced::alignment::Horizontal::Right),
-    )
-    .on_press(Message::DragWindow);
-
-    let close_btn = tooltip(
-        button(
-            container(
-                text("✕")
-                    .line_height(iced::widget::text::LineHeight::Relative(1.0))
-                    .size(18)
-                    .style(theme::text::primary),
-            )
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(Alignment::Center)
-            .align_y(Alignment::Center),
-        )
-        .padding(0)
-        .width(36)
-        .height(36)
-        .style(move |theme: &Theme, status| {
-            let base = theme::container::buffer_text_input(theme);
-            let hovered = matches!(status, button::Status::Hovered);
-            button::Style {
-                background: base.background,
-                text_color: theme.styles().text.primary.color,
-                border: iced::Border {
-                    radius: 18.0.into(),
-                    width: if hovered { 1.5 } else { 0.0 },
-                    color: if hovered {
-                        yellow
-                    } else {
-                        iced::Color::TRANSPARENT
-                    },
-                },
-                ..Default::default()
-            }
-        })
-        .on_press(Message::Close),
-        config.tooltips.show_for_buttons().then_some("Cerrar"),
-        tooltip::Position::Top,
-        theme,
-    );
-
-    let floating_close = container(close_btn)
         .width(Length::Fill)
-        .height(Length::Fill)
-        .padding(padding::right(16).bottom(8))
-        .align_x(iced::alignment::Horizontal::Right)
-        .align_y(iced::alignment::Vertical::Bottom);
+        .padding(2)
+        .style(move |theme: &Theme| {
+            let mut st = theme::container::buffer_text_input(theme);
+            st.background = Some(theme.styles().general.background.into());
+            st.border = iced::Border {
+                radius: 10.0.into(),
+                width: 1.5,
+                color: theme.styles().buffer.background_text_input,
+            };
+            st
+        });
+
+    let top_bar: Element<'a, Message> = iced::widget::mouse_area(header_box)
+        .on_press(Message::DragWindow)
+        .into();
+
 
     #[derive(Default)]
     struct LogsDragState {
@@ -202,7 +181,12 @@ pub fn view<'a>(
         container(editor)
             .width(Length::Fill)
             .height(Length::Fill)
-            .padding(padding::top(50).bottom(50).left(55).right(55)),
+            .padding(
+                padding::top(24)
+                    .bottom(if state.search_open { 8 } else { 24 })
+                    .left(55)
+                    .right(55),
+            ),
     )
     .update(
         |state: &mut LogsDragState,
@@ -280,10 +264,146 @@ pub fn view<'a>(
         },
     );
 
-    container(
-        stack![interactive_editor, top_bar, floating_close]
+    let mut chat_col = iced::widget::column![interactive_editor]
+        .width(Length::Fill)
+        .height(Length::Fill);
+    if state.search_open {
+        let search_inbox = container(
+            iced::widget::text_input("Buscar en logs...", &state.search_query)
+                .id(state.search_id.clone())
+                .on_input(Message::ContentSearchChanged)
+                .on_submit(Message::ContentSearchNext)
+                .padding([8, 12])
+                .width(Length::Fill)
+                .style(theme::text_input::primary),
+        )
+        .width(Length::Fill)
+        .padding(padding::top(0).left(16).right(8).bottom(8))
+        .style(theme::container::buffer_text_input);
+        chat_col = chat_col.push(search_inbox);
+    }
+    let input_font_size = config.font.size.map_or(theme::TEXT_SIZE, f32::from);
+    let tri_h = (input_font_size * 1.2 + 21.0).round();
+    let trio_btn = |content_el: Element<'a, Message>,
+                    active: bool,
+                    on_press: Message|
+     -> Element<'a, Message> {
+        button(
+            container(content_el)
+                .width(Length::Fill)
+                .height(Length::Fixed(tri_h))
+                .align_x(Alignment::Center)
+                .align_y(Alignment::Center),
+        )
+        .padding(0)
+        .width(Length::FillPortion(1))
+        .height(Length::Shrink)
+        .style(move |theme: &Theme, status| {
+            let base = theme::container::buffer_text_input(theme);
+            let hovered = matches!(status, button::Status::Hovered);
+            button::Style {
+                background: Some(theme.styles().general.background.into()),
+                text_color: theme.styles().text.primary.color,
+                border: iced::Border {
+                    radius: if line_skin {
+                        10.0.into()
+                    } else {
+                        base.border.radius
+                    },
+                    width: 1.5,
+                    color: if hovered || active {
+                        yellow
+                    } else {
+                        theme.styles().buffer.background_text_input
+                    },
+                },
+                ..Default::default()
+            }
+        })
+        .on_press(on_press)
+        .into()
+    };
+    let search_btn = trio_btn(
+        crate::icon::search()
+            .width(16)
+            .height(16)
+            .style(theme::text::primary)
+            .into(),
+        state.search_open,
+        Message::ToggleContentSearch,
+    );
+    let buffers_btn = trio_btn(
+        text("#")
+            .line_height(iced::widget::text::LineHeight::Relative(1.0))
+            .size(16)
+            .style(theme::text::primary)
+            .into(),
+        state.right_panel.mode
+            == crate::buffer::right_panel::Mode::BuffersList,
+        Message::PanelModeBuffers,
+    );
+    let config_btn = trio_btn(
+        text("⚙")
+            .line_height(iced::widget::text::LineHeight::Relative(1.0))
+            .size(16)
+            .style(theme::text::primary)
+            .into(),
+        state.right_panel.mode == crate::buffer::right_panel::Mode::Config,
+        Message::PanelModeConfig,
+    );
+    let panel_left = matches!(
+        crate::screen::dashboard::load_panel_side(),
+        crate::screen::dashboard::ButtonsSide::Left
+    );
+    let trio_row = container(
+        if panel_left {
+            row![config_btn, buffers_btn, search_btn]
+        } else {
+            row![search_btn, buffers_btn, config_btn]
+        }
+        .spacing(4)
+        .width(Length::Fill)
+        .align_y(Alignment::Center),
+    )
+    .width(Length::Fill);
+    let panel_body = container(
+        crate::buffer::right_panel::view(
+            &state.right_panel,
+            false,
+            true,
+            crate::buffer::right_panel::ActiveContext::ConfigEditor,
+            &[],
+            clients,
+            _models,
+            sidebar,
+            config,
+            theme,
+        )
+        .map(Message::RightPanel),
+    )
+    .width(Length::Fill)
+    .height(Length::Fill);
+    let right_column = container(
+        iced::widget::column![top_bar, panel_body, trio_row]
+            .spacing(8)
             .width(Length::Fill)
             .height(Length::Fill),
+    )
+    .width(Length::Fixed(panel_width + 8.0))
+    .height(Length::Fill)
+    .padding(if panel_left {
+        padding::top(8).right(0).bottom(8).left(8)
+    } else {
+        padding::top(8).right(8).bottom(8).left(0)
+    });
+    container(
+        if panel_left {
+            row![right_column, chat_col]
+        } else {
+            row![chat_col, right_column]
+        }
+        .width(Length::Fill)
+        .height(Length::Fill),
     )
     .width(Length::Fill)
     .height(Length::Fill)
@@ -303,6 +423,10 @@ pub struct Logs {
     editor_id: widget::Id,
     content: text_editor::Content,
     rendered_count: usize,
+    search_open: bool,
+    search_query: String,
+    search_id: widget::Id,
+    pub right_panel: crate::buffer::right_panel::State,
 }
 
 impl std::fmt::Debug for Logs {
@@ -320,6 +444,10 @@ impl Clone for Logs {
             editor_id: self.editor_id.clone(),
             content: text_editor::Content::with_text(&self.content.text()),
             rendered_count: self.rendered_count,
+            search_open: self.search_open,
+            search_query: self.search_query.clone(),
+            search_id: self.search_id.clone(),
+            right_panel: self.right_panel.clone(),
         }
     }
 }
@@ -389,10 +517,42 @@ impl Logs {
             editor_id: widget::Id::unique(),
             content,
             rendered_count: 0,
+            search_open: false,
+            search_query: String::new(),
+            search_id: widget::Id::unique(),
+            right_panel: crate::buffer::right_panel::State::new(
+                crate::buffer::right_panel::Mode::Config,
+            ),
+        }
+    }
+
+    fn jump_to_match(&mut self, advance: bool) {
+        let needle = self.search_query.trim().to_ascii_lowercase();
+        if needle.is_empty() {
+            return;
+        }
+        let full = self.content.text();
+        let lower = full.to_ascii_lowercase();
+        let cur_line = self.content.cursor().position.line;
+        let start_line = if advance { cur_line + 1 } else { cur_line };
+        let lines: Vec<&str> = lower.lines().collect();
+        let found = (start_line..lines.len())
+            .chain(0..start_line.min(lines.len()))
+            .find(|&idx| lines[idx].contains(&needle));
+        if let Some(target_line) = found {
+            self.content.perform(text_editor::Action::Move(
+                text_editor::Motion::DocumentStart,
+            ));
+            for _ in 0..target_line {
+                self.content.perform(text_editor::Action::Move(
+                    text_editor::Motion::Down,
+                ));
+            }
         }
     }
 
     pub fn focus(&self) -> Task<Message> {
+
         let id = self.editor_id.clone();
         let focus_task = iced::widget::operation::is_focused(id.clone()).then(
             move |is_focused| {
@@ -431,6 +591,19 @@ impl Logs {
                 // Solo permitir acciones de cursor, selección y desplazamiento (solo lectura)
                 if !action.is_edit() {
                     self.content.perform(action);
+                    if let Some(selected) = self.content.selection()
+                        && !selected.is_empty()
+                    {
+                        return (
+                            Task::batch([
+                                iced::clipboard::write(selected.clone())
+                                    .discard(),
+                                iced::clipboard::write_primary(selected)
+                                    .discard(),
+                            ]),
+                            None,
+                        );
+                    }
                 }
                 (Task::none(), None)
             }
@@ -520,6 +693,57 @@ impl Logs {
             Message::CloseWindow => (Task::none(), Some(Event::CloseWindow)),
             Message::DragWindow => (Task::none(), Some(Event::DragWindow)),
             Message::SyncLogs => (Task::none(), None),
+            Message::ToggleContentSearch => {
+                self.search_open = !self.search_open;
+                if self.search_open {
+                    (iced::widget::operation::focus(self.search_id.clone()), None)
+                } else {
+                    self.search_query.clear();
+                    (Task::none(), None)
+                }
+            }
+            Message::ContentSearchChanged(q) => {
+                self.search_query = q;
+                self.jump_to_match(false);
+                (Task::none(), None)
+            }
+            Message::ContentSearchNext => {
+                self.jump_to_match(true);
+                (Task::none(), None)
+            }
+            Message::PanelModeBuffers => {
+                self.right_panel.mode =
+                    crate::buffer::right_panel::Mode::BuffersList;
+                self.right_panel.search.clear();
+                (Task::none(), None)
+            }
+            Message::PanelModeConfig => {
+                self.right_panel.mode =
+                    crate::buffer::right_panel::Mode::Config;
+                self.right_panel.search.clear();
+                (Task::none(), None)
+            }
+            Message::RightPanel(action) => match action {
+                crate::buffer::right_panel::Action::PanelSetting(ps) => {
+                    (Task::none(), Some(Event::PanelSetting(ps)))
+                }
+                crate::buffer::right_panel::Action::MinimizeWindow => {
+                    (Task::none(), Some(Event::MinimizeWindow))
+                }
+                crate::buffer::right_panel::Action::MaximizeWindow => {
+                    (Task::none(), Some(Event::MaximizeWindow))
+                }
+                crate::buffer::right_panel::Action::ToggleFullscreenWindow => {
+                    (Task::none(), Some(Event::ToggleFullscreenWindow))
+                }
+                crate::buffer::right_panel::Action::CloseWindow => {
+                    (Task::none(), Some(Event::CloseWindow))
+                }
+                crate::buffer::right_panel::Action::DragWindow => {
+                    (Task::none(), Some(Event::DragWindow))
+                }
+                _ => (Task::none(), None),
+            },
         }
     }
 }

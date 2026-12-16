@@ -220,6 +220,14 @@ fn terminal_window_controls_box<'a>() -> Element<'a, Message> {
 }
 
 fn terminal_send_corner_box<'a>() -> Element<'a, Message> {
+    if crate::screen::dashboard::load_send_button_mode()
+        == crate::screen::dashboard::SendButtonMode::Off
+    {
+        return iced::widget::Space::new()
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into();
+    }
     let send_btn = button(
         container(
             text("Send")
@@ -238,18 +246,12 @@ fn terminal_send_corner_box<'a>() -> Element<'a, Message> {
     .style(theme::button::bare)
     .on_press(Message::InputView(input_view::Message::Send));
 
-    let emojis_disabled = matches!(
-        crate::screen::dashboard::load_terminal_emojis_mode(),
-        crate::screen::dashboard::TerminalEmojisMode::Off
-    );
-    let mut send_area = iced::widget::mouse_area(send_btn)
+    let send_area = iced::widget::mouse_area(send_btn)
         .interaction(iced::mouse::Interaction::Pointer)
-        .on_exit(Message::InputView(input_view::Message::SmileyPressCancel));
-    if !emojis_disabled {
-        send_area = send_area.on_middle_press(Message::InputView(
+        .on_exit(Message::InputView(input_view::Message::SmileyPressCancel))
+        .on_middle_press(Message::InputView(
             input_view::Message::TogglePanelEmojis,
         ));
-    }
 
     let interactive = decorate(send_area).update(
         |pressed_at: &mut Option<std::time::Instant>,
@@ -439,14 +441,16 @@ pub fn view<'a>(
     } else {
         matches!(
             graphical_panel_mode,
-            crate::screen::dashboard::TerminalZoneMode::Auto
+            crate::screen::dashboard::ZoneMode
+::Auto
         )
     };
 
     let show_right_panel = if !terminal
         && matches!(
             graphical_panel_mode,
-            crate::screen::dashboard::TerminalZoneMode::Off
+            crate::screen::dashboard::ZoneMode
+::Off
         ) {
         false
     } else if effective_panel_auto_hide {
@@ -497,17 +501,21 @@ pub fn view<'a>(
     let graphical_topic_auto = !terminal
         && matches!(
             graphical_topic_mode,
-            crate::screen::dashboard::TerminalZoneMode::Auto
+            crate::screen::dashboard::ZoneMode
+::Auto
         );
     let show_graphical_topic = if terminal {
         true
     } else {
         match graphical_topic_mode {
-            crate::screen::dashboard::TerminalZoneMode::On => true,
-            crate::screen::dashboard::TerminalZoneMode::Auto => {
+            crate::screen::dashboard::ZoneMode
+::On => true,
+            crate::screen::dashboard::ZoneMode
+::Auto => {
                 state.graphical_topic_visible || state.topic_expanded
             }
-            crate::screen::dashboard::TerminalZoneMode::Off => false,
+            crate::screen::dashboard::ZoneMode
+::Off => false,
         }
     };
 
@@ -651,36 +659,54 @@ pub fn view<'a>(
 
     if terminal {
         use crate::screen::dashboard::{
-            TerminalZoneMode, load_terminal_buttons_mode,
-            load_terminal_inbox_mode, load_terminal_panel_mode,
-            load_terminal_topic_mode,
+            ZoneMode
+, load_graphical_buttons_mode
+,
+            load_graphical_inbox_mode
+, load_graphical_panel_mode
+,
+            load_graphical_topic_mode
+,
         };
 
-        let topic_mode = load_terminal_topic_mode();
-        let buttons_mode = load_terminal_buttons_mode();
-        let panel_mode = load_terminal_panel_mode();
-        let inbox_mode = load_terminal_inbox_mode();
+        let topic_mode = load_graphical_topic_mode
+();
+        let buttons_mode = load_graphical_buttons_mode
+();
+        let panel_mode = load_graphical_panel_mode
+();
+        let inbox_mode = load_graphical_inbox_mode
+();
 
         let topic_visible = match topic_mode {
-            TerminalZoneMode::On => true,
-            TerminalZoneMode::Auto => state.term_zone_visible[0],
-            TerminalZoneMode::Off => false,
+            ZoneMode
+::On => true,
+            ZoneMode
+::Auto => state.term_zone_visible[0],
+            ZoneMode
+::Off => false,
         };
         let buttons_visible = match buttons_mode {
-            TerminalZoneMode::On => true,
-            TerminalZoneMode::Auto => state.term_zone_visible[1],
-            TerminalZoneMode::Off => false,
+            ZoneMode
+::On => true,
+            ZoneMode
+::Auto => state.term_zone_visible[1],
+            ZoneMode
+::Off => false,
         };
         let panel_visible = match panel_mode {
-            TerminalZoneMode::On => {
+            ZoneMode
+::On => {
                 state.right_panel.mode != super::right_panel::Mode::Hidden
             }
-            TerminalZoneMode::Auto => {
+            ZoneMode
+::Auto => {
                 state.term_zone_visible[2]
                     && state.right_panel.mode
                         != super::right_panel::Mode::Hidden
             }
-            TerminalZoneMode::Off => false,
+            ZoneMode
+::Off => false,
         };
         let inbox_visible = match inbox_mode {
             crate::screen::dashboard::InboxMode::Always => true,
@@ -1003,15 +1029,18 @@ pub fn view<'a>(
                         let in_bot_h = position.y >= b.y + b.height - 60.0;
                         let cur = [
                             // 0: Topic (franja superior izquierda)
-                            topic_mode == TerminalZoneMode::Auto
+                            topic_mode == ZoneMode
+::Auto
                                 && in_top_h
                                 && !in_right_col,
                             // 1: Buttons (esquina superior derecha)
-                            buttons_mode == TerminalZoneMode::Auto
+                            buttons_mode == ZoneMode
+::Auto
                                 && in_top_h
                                 && in_right_col,
                             // 2: Panel (columna derecha)
-                            panel_mode == TerminalZoneMode::Auto
+                            panel_mode == ZoneMode
+::Auto
                                 && in_right_col,
                             // 3: Inbox (franja inferior completa)
                             inbox_mode

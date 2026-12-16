@@ -78,6 +78,8 @@ pub enum PanelSetting {
     CycleInbox,
     CycleTitleBar,
     CycleEmojis,
+    CycleSend,
+    ToggleAppLang,
     OpenAddServers,
     OpenUserManual,
 }
@@ -249,9 +251,7 @@ pub enum ActiveContext<'a> {
         server: &'a Server,
     },
     Empty,
-    ConfigEditor {
-        dirty: bool,
-    },
+    ConfigEditor,
 }
 
 fn build_config_rows<'a>(
@@ -361,17 +361,17 @@ fn build_config_rows<'a>(
         };
     let sc = f32::from(config.scale_factor);
     let sc_lbl = if (sc - 0.5).abs() < 0.01 {
-        "Minimal"
+        dash::tr("Minimal", "Mínimo")
     } else if (sc - 0.8).abs() < 0.01 {
-        "Small"
+        dash::tr("Small", "Pequeño")
     } else if (sc - 1.0).abs() < 0.01 {
         "Normal"
     } else if (sc - 1.5).abs() < 0.01 {
-        "Large"
+        dash::tr("Large", "Grande")
     } else if (sc - 2.0).abs() < 0.01 {
-        "Huge"
+        dash::tr("Huge", "Enorme")
     } else {
-        "Customized"
+        dash::tr("Customized", "Personalizado")
     };
     let is_tiling = matches!(
         config.actions.sidebar.buffer,
@@ -379,7 +379,7 @@ fn build_config_rows<'a>(
     );
     let mut app_items = vec![
         (
-            "Line Skin",
+            dash::tr("Line Skin", "Borde fino"),
             Some(
                 if dash::load_graphical_line_skin() {
                     "On"
@@ -391,12 +391,12 @@ fn build_config_rows<'a>(
             PanelSetting::ToggleLineSkin,
         ),
         (
-            "Recent Channels",
+            dash::tr("Recent Channels", "Salas recientes"),
             Some(if state.show_recents_bar { "On" } else { "Off" }.into()),
             PanelSetting::ToggleRecentChannels,
         ),
         (
-            "Layout Tiling",
+            dash::tr("Layout Tiling", "Mosaico"),
             Some(if is_tiling { "On" } else { "Off" }.into()),
             PanelSetting::ToggleLayoutTiling,
         ),
@@ -412,9 +412,13 @@ fn build_config_rows<'a>(
             ),
             PanelSetting::ToggleInputNick,
         ),
-        ("Size App", Some(sc_lbl.into()), PanelSetting::CycleSizeApp),
         (
-            "Themes",
+            dash::tr("Size App", "Escala"),
+            Some(sc_lbl.into()),
+            PanelSetting::CycleSizeApp,
+        ),
+        (
+            dash::tr("Themes", "Temas"),
             Some(dash::load_active_theme_label().into()),
             PanelSetting::OpenThemes,
         ),
@@ -423,12 +427,12 @@ fn build_config_rows<'a>(
         !matches!(dash::load_wallpaper_mode(), dash::WallpaperMode::None)
             || dash::load_chat_border_line();
     app_items.push((
-        "Wallpaper",
+        dash::tr("Wallpaper", "Fondo"),
         Some(if wp_is_on { "On" } else { "Off" }.into()),
         PanelSetting::CycleWallpaper,
     ));
-    push_section("Apariencia", app_items);
-    let (tr_on, rx_on) = dash::load_feature_flags();
+    push_section(dash::tr("Appearance", "Apariencia"), app_items);
+    let (_tr_on, rx_on) = dash::load_feature_flags();
     let badges_on = config.buffer.nickname.show_bot_icon
         || !matches!(
             config.buffer.nickname.show_access_levels,
@@ -436,17 +440,17 @@ fn build_config_rows<'a>(
         );
     let mut msg_items = vec![
         (
-            "Fonts",
+            dash::tr("Fonts", "Fuentes"),
             Some(dash::load_mode_font_family()),
             PanelSetting::OpenFonts,
         ),
         (
-            "Ignored",
+            dash::tr("Ignored", "Ignorados"),
             Some(dash::load_ignored_entries_from_config().len().to_string()),
             PanelSetting::OpenIgnored,
         ),
         (
-            "Previews",
+            dash::tr("Previews", "Vistas previas"),
             Some(
                 if dash::is_preview_enabled_in_config() {
                     "On"
@@ -458,7 +462,7 @@ fn build_config_rows<'a>(
             PanelSetting::TogglePreviews,
         ),
         (
-            "Typing",
+            dash::tr("Typing", "Escribiendo"),
             Some(
                 if config.buffer.typing.show {
                     "On"
@@ -470,22 +474,22 @@ fn build_config_rows<'a>(
             PanelSetting::ToggleTyping,
         ),
         (
-            "Badges",
+            dash::tr("Badges", "Insignias"),
             Some(if badges_on { "On" } else { "Off" }.into()),
             PanelSetting::ToggleBadges,
         ),
         (
-            "Reactions",
+            dash::tr("Reactions", "Reacciones"),
             Some(if rx_on { "On" } else { "Off" }.into()),
             PanelSetting::ToggleReactions,
         ),
         (
-            "Translate",
+            dash::tr("Translate", "Traducir"),
             Some(dash::load_translate_mode().label().into()),
             PanelSetting::ToggleTranslate,
         ),
         (
-            "Notificaciones",
+            dash::tr("Notifications", "Notificaciones"),
             Some(dash::load_notificaciones_mode().label().into()),
             PanelSetting::ToggleServerMessages,
         ),
@@ -495,26 +499,30 @@ fn build_config_rows<'a>(
         data::buffer::Alignment::Top
     );
     msg_items.push((
-        "Style",
+        dash::tr("Style", "Estilo"),
         Some(if bubble { "On" } else { "Off" }.into()),
         PanelSetting::ToggleBubbleStyle,
     ));
     msg_items.push((
-        "Private Messages",
+        dash::tr("Private Messages", "Mensajes privados"),
         Some(dash::load_allow_messages_mode().label().into()),
         PanelSetting::CyclePrivateMessages,
     ));
-    push_section("Mensajes", msg_items);
+    push_section(dash::tr("Messages", "Mensajes"), msg_items);
     let sys_items = vec![
-        ("Configuracion", None, PanelSetting::OpenConfigEditor),
-        ("Logs", None, PanelSetting::OpenLogs),
         (
-            "Topic",
+            dash::tr("Settings", "Configuración"),
+            None,
+            PanelSetting::OpenConfigEditor,
+        ),
+        (dash::tr("Logs", "Registros"), None, PanelSetting::OpenLogs),
+        (
+            dash::tr("Topic", "Tema de sala"),
             Some(dash::load_graphical_topic_mode().label().into()),
             PanelSetting::CycleTopic,
         ),
         (
-            "Buttons",
+            dash::tr("Buttons", "Botones"),
             Some(format!(
                 "{} · {}",
                 dash::load_buttons_side().label(),
@@ -532,12 +540,12 @@ fn build_config_rows<'a>(
             PanelSetting::CyclePanel,
         ),
         (
-            "Inbox",
+            dash::tr("Inbox", "Entrada"),
             Some(dash::load_graphical_inbox_mode().label().into()),
             PanelSetting::CycleInbox,
         ),
         (
-            "Title bar",
+            dash::tr("Title bar", "Barra de título"),
             Some(dash::load_title_bar_mode().label().into()),
             PanelSetting::CycleTitleBar,
         ),
@@ -546,10 +554,28 @@ fn build_config_rows<'a>(
             Some(dash::load_graphical_emojis_mode().label().into()),
             PanelSetting::CycleEmojis,
         ),
-        ("Add Servers", None, PanelSetting::OpenAddServers),
-        ("User Manual", None, PanelSetting::OpenUserManual),
+        (
+            dash::tr("Send", "Enviar"),
+            Some(dash::load_send_button_mode().label().into()),
+            PanelSetting::CycleSend,
+        ),
+        (
+            dash::tr("Language", "Idioma"),
+            Some(dash::load_app_lang().label().into()),
+            PanelSetting::ToggleAppLang,
+        ),
+        (
+            dash::tr("Add Servers", "Añadir servidores"),
+            None,
+            PanelSetting::OpenAddServers,
+        ),
+        (
+            dash::tr("User Manual", "Manual de usuario"),
+            None,
+            PanelSetting::OpenUserManual,
+        ),
     ];
-    push_section("Aplicacion", sys_items);
+    push_section(dash::tr("Application", "Aplicación"), sys_items);
     out
 }
 
@@ -661,29 +687,27 @@ pub fn view<'a>(
         .width(Length::Fill)
         .padding(2)
         .style(move |theme: &Theme| {
-            if line_skin {
-                let mut st = theme::container::buffer_text_input(theme);
-                st.background = Some(theme.styles().general.background.into());
-                st.border = Border {
-                    radius: 10.0.into(),
-                    width: 1.5,
-                    color: theme.styles().buffer.background_text_input,
-                };
-                st
-            } else {
-                theme::container::buffer_text_input(theme)
-            }
+            let mut st = theme::container::buffer_text_input(theme);
+            st.background = Some(theme.styles().general.background.into());
+            st.border = Border {
+                radius: 10.0.into(),
+                width: 1.5,
+                color: theme.styles().buffer.background_text_input,
+            };
+            st
         })
         .into();
 
     let header_box: Element<'a, Action> = match graphical_buttons_mode {
-        crate::screen::dashboard::TerminalZoneMode::Off => container(
+        crate::screen::dashboard::ZoneMode
+::Off => container(
             Space::new().width(Length::Fill).height(Length::Fixed(0.0)),
         )
         .width(Length::Fill)
         .height(Length::Fixed(0.0))
         .into(),
-        crate::screen::dashboard::TerminalZoneMode::Auto => {
+        crate::screen::dashboard::ZoneMode
+::Auto => {
             decorate(raw_header)
                 .update(
                     |hovered: &mut bool,
@@ -733,12 +757,14 @@ pub fn view<'a>(
                 )
                 .into()
         }
-        crate::screen::dashboard::TerminalZoneMode::On => raw_header,
+        crate::screen::dashboard::ZoneMode
+::On => raw_header,
     };
 
     let buttons_off = matches!(
         graphical_buttons_mode,
-        crate::screen::dashboard::TerminalZoneMode::Off
+        crate::screen::dashboard::ZoneMode
+::Off
     );
     let panel_mode = state.mode;
     let opened_by_wheel = state.opened_by_wheel;
@@ -779,7 +805,7 @@ pub fn view<'a>(
         ActiveContext::Query { .. }
         | ActiveContext::Server { .. }
         | ActiveContext::Empty
-        | ActiveContext::ConfigEditor { .. } => None,
+        | ActiveContext::ConfigEditor => None,
     };
 
     let is_buffers_mode = state.mode == Mode::BuffersList;
@@ -1075,27 +1101,42 @@ layout, cursor, viewport,
                         move |entry, length| {
                             let (label, action) = match entry {
                                 BufferEntryMenu::Connect => (
-                                    "Connect",
+                                    crate::screen::dashboard::tr(
+                                        "Connect",
+                                        "Conectar",
+                                    ),
                                     Action::ConnectServer(srv_for_conn.clone()),
                                 ),
                                 BufferEntryMenu::Disconnect => (
-                                    "Disconnect",
+                                    crate::screen::dashboard::tr(
+                                        "Disconnect",
+                                        "Desconectar",
+                                    ),
                                     Action::DisconnectServer(
                                         srv_for_disc.clone(),
                                     ),
                                 ),
                                 BufferEntryMenu::ChannelList => (
-                                    "Channel List",
+                                    crate::screen::dashboard::tr(
+                                        "Channel List",
+                                        "Lista de salas",
+                                    ),
                                     Action::OpenChannelList(
                                         srv_for_list.clone(),
                                     ),
                                 ),
                                 BufferEntryMenu::Clear => (
-                                    "Clear",
+                                    crate::screen::dashboard::tr(
+                                        "Clear",
+                                        "Limpiar",
+                                    ),
                                     Action::ClearBuffer(srv_for_clear.clone()),
                                 ),
                                 BufferEntryMenu::Close => (
-                                    "Close",
+                                    crate::screen::dashboard::tr(
+                                        "Close",
+                                        "Cerrar",
+                                    ),
                                     Action::RemoveServerFromPanel(
                                         srv_for_remove.clone(),
                                     ),
@@ -1207,8 +1248,14 @@ layout, cursor, viewport,
                         (upstream.clone(), upstream.clone(), upstream);
                     let ch_menu: Element<'a, Action> = crate::widget::context_menu(crate::widget::context_menu::MouseButton::Right, crate::widget::context_menu::Anchor::Cursor, crate::widget::context_menu::ToggleBehavior::KeepOpen, Some(mouse::Interaction::Pointer), ch_clickable, vec![BufferEntryMenu::Clear, BufferEntryMenu::Close], move |entry, length| {
                         let (label, action) = match entry {
-                            BufferEntryMenu::Clear => ("Clear", Action::ClearBuffer(ch_for_clear.clone())),
-                            BufferEntryMenu::Close => ("Close", Action::CloseOrDisconnectBuffer(ch_for_close.clone())),
+                            BufferEntryMenu::Clear => (
+                                crate::screen::dashboard::tr("Clear", "Limpiar"),
+                                Action::ClearBuffer(ch_for_clear.clone()),
+                            ),
+                            BufferEntryMenu::Close => (
+                                crate::screen::dashboard::tr("Close", "Cerrar"),
+                                Action::CloseOrDisconnectBuffer(ch_for_close.clone()),
+                            ),
                             _ => unreachable!(),
                         };
                         button(text(label)).width(length).padding(config.context_menu.padding.entry).on_press(action).into()
@@ -1284,9 +1331,18 @@ layout, cursor, viewport,
                     );
                     let q_menu: Element<'a, Action> = crate::widget::context_menu(crate::widget::context_menu::MouseButton::Right, crate::widget::context_menu::Anchor::Cursor, crate::widget::context_menu::ToggleBehavior::KeepOpen, Some(mouse::Interaction::Pointer), q_clickable, vec![BufferEntryMenu::Ignore, BufferEntryMenu::Clear, BufferEntryMenu::Close], move |entry, length| {
                         let (label, action) = match entry {
-                            BufferEntryMenu::Ignore => ("Ignore", Action::IgnoreQuery(q_srv.clone(), q_target.clone())),
-                            BufferEntryMenu::Clear => ("Clear", Action::ClearBuffer(q_for_clear.clone())),
-                            BufferEntryMenu::Close => ("Close", Action::CloseOrDisconnectBuffer(q_for_close.clone())),
+                            BufferEntryMenu::Ignore => (
+                                crate::screen::dashboard::tr("Ignore", "Ignorar"),
+                                Action::IgnoreQuery(q_srv.clone(), q_target.clone()),
+                            ),
+                            BufferEntryMenu::Clear => (
+                                crate::screen::dashboard::tr("Clear", "Limpiar"),
+                                Action::ClearBuffer(q_for_clear.clone()),
+                            ),
+                            BufferEntryMenu::Close => (
+                                crate::screen::dashboard::tr("Close", "Cerrar"),
+                                Action::CloseOrDisconnectBuffer(q_for_close.clone()),
+                            ),
                             BufferEntryMenu::ChannelList
                             | BufferEntryMenu::Connect
                             | BufferEntryMenu::Disconnect => unreachable!(),
@@ -1376,13 +1432,22 @@ layout, cursor, viewport,
                     if items.is_empty() {
                         let status_msg =
                             if !clients.get_server_is_connected(srv) {
-                                "Disconnected"
+                                crate::screen::dashboard::tr(
+                                    "Disconnected",
+                                    "Desconectado",
+                                )
                             } else {
                                 match manager.status {
                                 Some(
                                     data::channel_discovery::Status::Updated(_),
-                                ) => "No channels found",
-                                _ => "Loading channels...",
+                                ) => crate::screen::dashboard::tr(
+                                    "No channels found",
+                                    "No se encontraron salas",
+                                ),
+                                _ => crate::screen::dashboard::tr(
+                                    "Loading channels...",
+                                    "Cargando salas...",
+                                ),
                             }
                             };
 
@@ -1457,13 +1522,16 @@ layout, cursor, viewport,
                 } else {
                     vec![
                         container(
-                            text("Loading channels...")
-                                .size(status_font_size)
-                                .style(theme::text::secondary)
-                                .font_maybe(
-                                    theme::font_style::secondary(theme)
-                                        .map(font::get),
-                                ),
+                            text(crate::screen::dashboard::tr(
+                                "Loading channels...",
+                                "Cargando salas...",
+                            ))
+                            .size(status_font_size)
+                            .style(theme::text::secondary)
+                            .font_maybe(
+                                theme::font_style::secondary(theme)
+                                    .map(font::get),
+                            ),
                         )
                         .width(Length::Fill)
                         .padding(padding::vertical(6).left(6).right(6))
@@ -1476,12 +1544,8 @@ layout, cursor, viewport,
         }
 
         Mode::Emojis => {
-            let use_emoticons = crate::screen::dashboard::emoticons_enabled()
-                || (terminal
-                    && matches!(
-                        crate::screen::dashboard::load_terminal_emojis_mode(),
-                        crate::screen::dashboard::TerminalEmojisMode::On
-                    ));
+            let use_emoticons = crate::screen::dashboard::emoticons_enabled();
+
 
             let emoji_list: Vec<(String, String)> = if use_emoticons {
                 if !query_lower.is_empty() {
@@ -1664,12 +1728,8 @@ layout, cursor, viewport,
     })
     .smooth_scroll(config.runtime.smooth_scrolling);
 
-    let use_emoticons_cat = crate::screen::dashboard::emoticons_enabled()
-        || (terminal
-            && matches!(
-                crate::screen::dashboard::load_terminal_emojis_mode(),
-                crate::screen::dashboard::TerminalEmojisMode::On
-            ));
+    let use_emoticons_cat = crate::screen::dashboard::emoticons_enabled();
+
     let maybe_emoji_categories: Option<Element<'a, Action>> = (is_emojis_mode
         && query_lower.is_empty())
     .then(|| {
@@ -1960,7 +2020,10 @@ layout, cursor, viewport,
         if state.mode == Mode::NickList
             && let Some(count) = user_count_opt
         {
-            format!("{count} Users")
+            format!(
+                "{count} {}",
+                crate::screen::dashboard::tr("Users", "Usuarios")
+            )
         } else if state.mode == Mode::ChannelList
             && let Some(srv) = &state.channel_list_server
         {
@@ -2144,18 +2207,18 @@ layout, cursor, viewport,
         .width(Length::Fixed(width))
         .height(Length::Fill)
         .padding(
-            padding::top(
-                if !buttons_off
-                    && buttons_side
-                        == crate::screen::dashboard::load_panel_side()
-                {
-                    52
-                } else {
-                    8
-                },
-            )
+            padding::top(if matches!(context, ActiveContext::ConfigEditor) {
+                0
+            } else if !buttons_off
+                && buttons_side
+                    == crate::screen::dashboard::load_panel_side()
+            {
+                52
+            } else {
+                8
+            })
             .bottom(if inbox_visible { 0 } else { 8 })
-            .left(4)
+            .left(0)
             .right(0),
         ),
     )

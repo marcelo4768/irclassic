@@ -545,7 +545,8 @@ pub fn view<'a>(
 
     let show_right_panel = !matches!(
         crate::screen::dashboard::load_graphical_panel_mode(),
-        crate::screen::dashboard::TerminalZoneMode::Off
+        crate::screen::dashboard::ZoneMode
+::Off
     ) && state.right_panel.mode
         != super::right_panel::Mode::Hidden;
 

@@ -7,7 +7,7 @@ use iced::widget::{self, container, operation, row, text, text_editor};
 use iced::{Length, Task, highlighter, padding};
 
 use crate::appearance::theme;
-use crate::widget::{Element, text_editor_key_bindings, tooltip};
+use crate::widget::{Element, text_editor_key_bindings};
 use crate::{Theme, font};
 
 #[derive(Debug, Clone)]
@@ -21,6 +21,11 @@ pub enum Message {
     OpenConfigFile,
     Saved(String, Result<(), String>),
     RightPanel(crate::buffer::right_panel::Action),
+    ToggleContentSearch,
+    ContentSearchChanged(String),
+    ContentSearchNext,
+    PanelModeToggle,
+    PanelModeConfig,
     Scrolled(iced::widget::scrollable::Viewport),
     Close,
 }
@@ -43,25 +48,18 @@ pub enum Event {
     CloseWindow,
     DragWindow,
     Close,
+    PanelSetting(crate::buffer::right_panel::PanelSetting),
 }
 
 #[derive(Debug, Clone)]
 struct Error {
-    /// Single-line summary shown in the footer.
-    message: String,
-    /// Full rendered error shown on hover, when available.
-    details: Option<String>,
     /// Zero-indexed line to mark in the editor, when available.
     line: Option<usize>,
 }
 
 impl Error {
-    fn message(message: String) -> Self {
-        Self {
-            message,
-            details: None,
-            line: None,
-        }
+    fn message(_message: String) -> Self {
+        Self { line: None }
     }
 
     fn parse(error: &data::config::Error) -> Self {
@@ -69,14 +67,7 @@ impl Error {
             return Self::message(error.to_string());
         };
 
-        Self {
-            message: match parse.line {
-                Some(line) => format!("line {}: {}", line + 1, parse.message),
-                None => parse.message.clone(),
-            },
-            details: Some(parse.details.clone()),
-            line: parse.line,
-        }
+        Self { line: parse.line }
     }
 }
 
@@ -86,6 +77,9 @@ pub struct ConfigEditor {
     content: text_editor::Content,
     saved_text: String,
     dirty: bool,
+    search_open: bool,
+    search_query: String,
+    search_id: widget::Id,
     error: Option<Error>,
     pub right_panel: crate::buffer::right_panel::State,
 }
@@ -97,6 +91,9 @@ impl Clone for ConfigEditor {
             content: text_editor::Content::with_text(&self.content.text()),
             saved_text: self.saved_text.clone(),
             dirty: self.dirty,
+            search_open: self.search_open,
+            search_query: self.search_query.clone(),
+            search_id: self.search_id.clone(),
             error: self.error.clone(),
             right_panel: self.right_panel.clone(),
         }
@@ -118,14 +115,43 @@ impl ConfigEditor {
             content: text_editor::Content::with_text(&text),
             saved_text: text,
             dirty: false,
+            search_open: false,
+            search_query: String::new(),
+            search_id: widget::Id::unique(),
             error,
             right_panel: crate::buffer::right_panel::State::new(
-                crate::buffer::right_panel::Mode::BuffersList,
+                crate::buffer::right_panel::Mode::Config,
             ),
         }
     }
 
+    fn jump_to_match(&mut self, advance: bool) {
+        let needle = self.search_query.trim().to_ascii_lowercase();
+        if needle.is_empty() {
+            return;
+        }
+        let full = self.content.text();
+        let lower = full.to_ascii_lowercase();
+        let cur_line = self.content.cursor().position.line;
+        let start_line = if advance { cur_line + 1 } else { cur_line };
+        let lines: Vec<&str> = lower.lines().collect();
+        let found = (start_line..lines.len())
+            .chain(0..start_line.min(lines.len()))
+            .find(|&idx| lines[idx].contains(&needle));
+        if let Some(target_line) = found {
+            self.content.perform(text_editor::Action::Move(
+                text_editor::Motion::DocumentStart,
+            ));
+            for _ in 0..target_line {
+                self.content.perform(text_editor::Action::Move(
+                    text_editor::Motion::Down,
+                ));
+            }
+        }
+    }
+
     pub fn focus(&self) -> Task<Message> {
+
         let id = self.id.clone();
 
         operation::is_focused(id.clone()).then(move |is_focused| {
@@ -139,6 +165,13 @@ impl ConfigEditor {
 
     pub fn has_unsaved_changes(&self) -> bool {
         self.dirty
+    }
+    pub fn discard_unsaved(&mut self) {
+        if self.dirty {
+            self.content = text_editor::Content::with_text(&self.saved_text);
+            self.dirty = false;
+            self.error = None;
+        }
     }
 
     fn is_dirty(&self) -> bool {
@@ -264,11 +297,46 @@ impl ConfigEditor {
 
                 (Task::none(), None)
             }
+            Message::ToggleContentSearch => {
+                self.search_open = !self.search_open;
+                if self.search_open {
+                    (operation::focus(self.search_id.clone()), None)
+                } else {
+                    self.search_query.clear();
+                    (Task::none(), None)
+                }
+            }
+            Message::ContentSearchChanged(q) => {
+                self.search_query = q;
+                self.jump_to_match(false);
+                (Task::none(), None)
+            }
+            Message::ContentSearchNext => {
+                self.jump_to_match(true);
+                (Task::none(), None)
+            }
+            Message::PanelModeToggle => {
+                self.right_panel.mode =
+                    if self.right_panel.mode
+                        == crate::buffer::right_panel::Mode::BuffersList
+                    {
+                        crate::buffer::right_panel::Mode::Config
+                    } else {
+                        crate::buffer::right_panel::Mode::BuffersList
+                    };
+                self.right_panel.search.clear();
+                (Task::none(), None)
+            }
+            Message::PanelModeConfig => {
+                self.right_panel.mode =
+                    crate::buffer::right_panel::Mode::Config;
+                self.right_panel.search.clear();
+                (Task::none(), None)
+            }
             Message::Scrolled(_) => (Task::none(), None),
             Message::Close => (Task::none(), Some(Event::Close)),
             Message::RightPanel(action) => {
                 use crate::buffer::right_panel::Action;
-                use crate::screen::dashboard::sidebar;
 
                 match action {
                     Action::ToggleFullscreenWindow => {
@@ -340,6 +408,9 @@ impl ConfigEditor {
                     }
                     Action::DragWindow => {
                         (Task::none(), Some(Event::DragWindow))
+                    }
+                    Action::PanelSetting(ps) => {
+                        (Task::none(), Some(Event::PanelSetting(ps)))
                     }
                     _ => (Task::none(), None),
                 }
@@ -433,38 +504,49 @@ pub fn view<'a>(
         .unwrap_or(228.0)
         .max(228.0);
 
+    let line_skin = crate::screen::dashboard::line_skin_enabled();
     let circle_btn = |glyph: &'static str,
                       action: Message|
      -> Element<'a, Message> {
         iced::widget::button(
             container(
                 text(glyph)
-                    .size(13)
+                    .size(16)
                     .line_height(iced::widget::text::LineHeight::Relative(1.0))
-                    .style(|_| iced::widget::text::Style {
-                        color: Some(iced::Color::BLACK),
-                    }),
+                    .style(theme::text::primary),
             )
             .width(Length::Fill)
             .height(Length::Fill)
             .align_x(iced::Alignment::Center)
             .align_y(iced::Alignment::Center),
         )
-        .width(26)
-        .height(26)
+        .width(32)
+        .height(32)
         .padding(0)
         .style(move |theme: &Theme, status| {
-            let mut bg = theme.styles().general.background;
             let hovered =
                 matches!(status, iced::widget::button::Status::Hovered);
+            if line_skin {
+                return iced::widget::button::Style {
+                    background: None,
+                    text_color: if hovered {
+                        yellow
+                    } else {
+                        theme.styles().text.primary.color
+                    },
+                    border: iced::Border::default(),
+                    ..Default::default()
+                };
+            }
+            let mut bg = theme.styles().general.background;
             if hovered {
                 bg.a = 0.85;
             }
             iced::widget::button::Style {
                 background: Some(bg.into()),
-                text_color: iced::Color::BLACK,
+                text_color: theme.styles().text.primary.color,
                 border: iced::Border {
-                    radius: 13.0.into(),
+                    radius: 16.0.into(),
                     width: if hovered { 1.5 } else { 0.0 },
                     color: if hovered {
                         yellow
@@ -517,98 +599,190 @@ pub fn view<'a>(
     .align_y(iced::Alignment::Center);
 
     let header_box = container(header_row)
-        .width(Length::Fixed(panel_width))
-        .padding(5)
-        .style(theme::container::buffer_text_input);
+        .width(Length::Fill)
+        .padding(2)
+        .style(move |theme: &Theme| {
+            let mut st = theme::container::buffer_text_input(theme);
+            st.background = Some(theme.styles().general.background.into());
+            st.border = iced::Border {
+                radius: 10.0.into(),
+                width: 1.5,
+                color: theme.styles().buffer.background_text_input,
+            };
+            st
+        });
 
-    let top_bar = iced::widget::mouse_area(
-        container(header_box)
-            .width(Length::Fill)
-            .padding(padding::top(8).right(8).left(8).bottom(0))
-            .align_x(iced::alignment::Horizontal::Right),
-    )
-    .on_press(Message::RightPanel(
-        crate::buffer::right_panel::Action::DragWindow,
-    ));
+    let top_bar: Element<'a, Message> = iced::widget::mouse_area(header_box)
+        .on_press(Message::RightPanel(
+            crate::buffer::right_panel::Action::DragWindow,
+        ))
+        .into();
 
     let content = container(editor)
-        .padding(padding::top(50).bottom(50).left(55).right(55))
+        .padding(padding::top(24).bottom(if state.search_open { 8 } else { 24 }).left(55).right(55))
         .width(Length::Fill)
         .height(Length::Fill);
 
-    let action_btn = |glyph: &'static str,
-                      tip: &'static str,
-                      msg: Message|
-     -> Element<'a, Message> {
-        tooltip(
-            iced::widget::button(
-                container(
-                    text(glyph)
-                        .line_height(iced::widget::text::LineHeight::Relative(
-                            1.0,
-                        ))
-                        .size(18)
-                        .style(theme::text::primary),
-                )
+    let mut chat_col = iced::widget::column![content]
+        .width(Length::Fill)
+        .height(Length::Fill);
+
+    if state.search_open {
+        let search_inbox = container(
+            iced::widget::text_input("Buscar en config.toml...", &state.search_query)
+                .id(state.search_id.clone())
+                .on_input(Message::ContentSearchChanged)
+                .on_submit(Message::ContentSearchNext)
+                .padding([8, 12])
                 .width(Length::Fill)
-                .height(Length::Fill)
+                .style(theme::text_input::primary),
+        )
+        .width(Length::Fill)
+        .padding(padding::top(0).left(16).right(8).bottom(8))
+        .style(theme::container::buffer_text_input);
+        chat_col = chat_col.push(search_inbox);
+    }
+
+    let input_font_size = config.font.size.map_or(theme::TEXT_SIZE, f32::from);
+    let tri_h = (input_font_size * 1.2 + 21.0).round();
+    let trio_btn = |content_el: Element<'a, Message>,
+                    active: bool,
+                    on_press: Message|
+     -> iced::widget::Button<'a, Message, Theme, crate::widget::Renderer> {
+        iced::widget::button(
+            container(content_el)
+                .width(Length::Fill)
+                .height(Length::Fixed(tri_h))
                 .align_x(iced::Alignment::Center)
                 .align_y(iced::Alignment::Center),
-            )
-            .padding(0)
-            .width(36)
-            .height(36)
-            .style(move |theme: &Theme, status| {
-                let base = theme::container::buffer_text_input(theme);
-                let hovered =
-                    matches!(status, iced::widget::button::Status::Hovered);
-                iced::widget::button::Style {
-                    background: base.background,
-                    text_color: theme.styles().text.primary.color,
-                    border: iced::Border {
-                        radius: 18.0.into(),
-                        width: if hovered { 1.5 } else { 0.0 },
-                        color: if hovered {
-                            yellow
-                        } else {
-                            iced::Color::TRANSPARENT
-                        },
-                    },
-                    ..Default::default()
-                }
-            })
-            .on_press(msg),
-            config.tooltips.show_for_buttons().then_some(tip),
-            tooltip::Position::Top,
-            theme,
         )
+        .padding(0)
+        .width(Length::FillPortion(1))
+        .height(Length::Shrink)
+        .style(move |theme: &Theme, status| {
+            let base = theme::container::buffer_text_input(theme);
+            let hovered =
+                matches!(status, iced::widget::button::Status::Hovered);
+            iced::widget::button::Style {
+                background: Some(theme.styles().general.background.into()),
+                text_color: theme.styles().text.primary.color,
+                border: iced::Border {
+                    radius: if line_skin {
+                        10.0.into()
+                    } else {
+                        base.border.radius
+                    },
+                    width: 1.5,
+                    color: if hovered || active {
+                        yellow
+                    } else {
+                        theme.styles().buffer.background_text_input
+                    },
+                },
+                ..Default::default()
+            }
+        })
+        .on_press(on_press)
     };
 
-    let mut bottom_buttons = row![].spacing(8).align_y(iced::Alignment::Center);
-    if state.dirty {
-        bottom_buttons = bottom_buttons.push(action_btn(
-            "✓",
-            "Guardar cambios",
-            Message::Save,
-        ));
-    }
-    bottom_buttons = bottom_buttons.push(action_btn(
-        "✕",
-        "Cerrar",
-        Message::Close,
-    ));
+    let save_btn: Element<'a, Message> = trio_btn(
+        text("✓")
+            .line_height(iced::widget::text::LineHeight::Relative(1.0))
+            .size(16)
+            .style(theme::text::primary)
+            .into(),
+        state.dirty,
+        Message::Save,
+    )
+    .into();
 
-    let floating_controls = container(bottom_buttons)
+    let search_btn: Element<'a, Message> = trio_btn(
+        crate::icon::search()
+            .width(16)
+            .height(16)
+            .style(theme::text::primary)
+            .into(),
+        state.search_open,
+        Message::ToggleContentSearch,
+    )
+    .into();
+
+    let right_glyph = if state.right_panel.mode
+        == crate::buffer::right_panel::Mode::Config
+    {
+        "⚙"
+    } else {
+        "#"
+    };
+    let mode_btn: Element<'a, Message> = iced::widget::mouse_area(trio_btn(
+        text(right_glyph)
+            .line_height(iced::widget::text::LineHeight::Relative(1.0))
+            .size(16)
+            .style(theme::text::primary)
+            .into(),
+        false,
+        Message::PanelModeToggle,
+    ))
+    .on_right_press(Message::PanelModeConfig)
+    .into();
+
+    let panel_left = matches!(
+        crate::screen::dashboard::load_panel_side(),
+        crate::screen::dashboard::ButtonsSide::Left
+    );
+
+    let trio_row = container(
+        if panel_left {
+            row![mode_btn, search_btn, save_btn]
+        } else {
+            row![save_btn, search_btn, mode_btn]
+        }
+        .spacing(4)
         .width(Length::Fill)
-        .height(Length::Fill)
-        .padding(padding::right(16).bottom(8))
-        .align_x(iced::alignment::Horizontal::Right)
-        .align_y(iced::alignment::Vertical::Bottom);
+        .align_y(iced::Alignment::Center),
+    )
+    .width(Length::Fill);
 
-    container(
-        iced::widget::stack![content, top_bar, floating_controls]
+    let panel_body = container(
+        crate::buffer::right_panel::view(
+            &state.right_panel,
+            false,
+            true,
+            crate::buffer::right_panel::ActiveContext::ConfigEditor,
+            &[],
+            _clients,
+            _models,
+            _sidebar,
+            config,
+            theme,
+        )
+        .map(Message::RightPanel),
+    )
+    .width(Length::Fill)
+    .height(Length::Fill);
+
+    let right_column = container(
+        iced::widget::column![top_bar, panel_body, trio_row]
+            .spacing(8)
             .width(Length::Fill)
             .height(Length::Fill),
+    )
+    .width(Length::Fixed(panel_width + 8.0))
+    .height(Length::Fill)
+    .padding(if panel_left {
+        padding::top(8).right(0).bottom(8).left(8)
+    } else {
+        padding::top(8).right(8).bottom(8).left(0)
+    });
+
+    container(
+        if panel_left {
+            row![right_column, chat_col]
+        } else {
+            row![chat_col, right_column]
+        }
+        .width(Length::Fill)
+        .height(Length::Fill),
     )
     .width(Length::Fill)
     .height(Length::Fill)

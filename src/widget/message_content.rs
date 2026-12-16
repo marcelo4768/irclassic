@@ -141,12 +141,6 @@ fn message_content_impl<'a, T: Copy + 'a, M: 'a + std::clone::Clone>(
             )
     };
 
-    let terminal_emojis_mode =
-        if crate::screen::dashboard::terminal_skin_enabled() {
-            Some(crate::screen::dashboard::load_terminal_emojis_mode())
-        } else {
-            None
-        };
 
     match content {
         data::message::Content::Plain(text) => {
@@ -155,35 +149,6 @@ fn message_content_impl<'a, T: Copy + 'a, M: 'a + std::clone::Clone>(
                 .filter(|s| !s.is_empty())
                 .unwrap_or(text.as_str());
 
-            if let Some(mode) = terminal_emojis_mode
-                && !matches!(
-                    mode,
-                    crate::screen::dashboard::TerminalEmojisMode::All
-                )
-            {
-                let transformed = crate::emoji::transform_terminal_text(
-                    display_text,
-                    matches!(
-                        mode,
-                        crate::screen::dashboard::TerminalEmojisMode::On
-                    ),
-                );
-                let selectable_text = selectable_text(transformed)
-                    .size(text_size)
-                    .line_height(line_height)
-                    .font_maybe(font_style(theme).map(font::get))
-                    .style(style);
-
-                if let Some((default_link, _)) = default_link {
-                    return button(selectable_text)
-                        .style(theme::button::bare)
-                        .padding(0)
-                        .on_press(on_link(default_link))
-                        .into();
-                } else {
-                    return selectable_text.into();
-                }
-            }
 
             let has_emoji = UnicodeSegmentation::graphemes(display_text, true)
                 .any(|grapheme| emojis::get(grapheme).is_some());
@@ -276,24 +241,7 @@ fn message_content_impl<'a, T: Copy + 'a, M: 'a + std::clone::Clone>(
                                         (idx == index).then_some(t)
                                     })
                                     .unwrap_or(s.as_str());
-                                if let Some(mode) = terminal_emojis_mode
-                                    && !matches!(
-                                        mode,
-                                        crate::screen::dashboard::TerminalEmojisMode::All
-                                    )
-                                {
-                                    let transformed =
-                                        crate::emoji::transform_terminal_text(
-                                            text,
-                                            matches!(
-                                                mode,
-                                                crate::screen::dashboard::TerminalEmojisMode::On
-                                            ),
-                                        );
-                                    vec![span(transformed)]
-                                } else {
-                                    split_emoji_spans(text, |sp| sp)
-                                }
+                                split_emoji_spans(text, |sp| sp)
                             }
 
                             data::message::Fragment::Channel(s) => {

@@ -229,6 +229,7 @@ pub enum Message {
     ToggleChatSearch,
 }
 
+#[allow(dead_code)]
 #[derive(Debug, Clone, Copy)]
 pub enum Actions {
     Copy,
@@ -236,6 +237,7 @@ pub enum Actions {
     Upload,
 }
 
+#[allow(dead_code)]
 impl Actions {
     fn list() -> Vec<Self> {
         vec![Self::Copy, Self::Paste, Self::Upload]
@@ -300,7 +302,7 @@ pub fn view<'a>(
     state: &'a State,
     our_user: Option<&User>,
     channel_users: Option<&'a ChannelUsers>,
-    show_user_count: bool,
+    _show_user_count: bool,
     show_recents_bar: bool,
     focused_channel_placeholder: Option<String>,
     open_pms: Vec<PmPill>,
@@ -324,21 +326,24 @@ pub fn view<'a>(
             InputBufferKind::Channel | InputBufferKind::Query
         )
         && !state.chat_search_active
-        && (has_content
-            || matches!(
-                graphical_emojis_mode,
-                crate::screen::dashboard::GraphicalEmojisMode::Left
-            ))
+        && has_content
     {
         graphical_emojis_mode
     } else {
         crate::screen::dashboard::GraphicalEmojisMode::Off
     };
-    let show_smiley = matches!(
-        smiley_pos,
-        crate::screen::dashboard::GraphicalEmojisMode::Middle
-            | crate::screen::dashboard::GraphicalEmojisMode::Right
-    );
+    let show_smiley = match crate::screen::dashboard::load_send_button_mode() {
+        crate::screen::dashboard::SendButtonMode::Left => matches!(
+            smiley_pos,
+            crate::screen::dashboard::GraphicalEmojisMode::Left
+                | crate::screen::dashboard::GraphicalEmojisMode::MiddleLeft
+        ),
+        _ => matches!(
+            smiley_pos,
+            crate::screen::dashboard::GraphicalEmojisMode::MiddleRight
+                | crate::screen::dashboard::GraphicalEmojisMode::Right
+        ),
+    };
     let show_nick_btn =
         !terminal && crate::screen::dashboard::load_graphical_nick_button();
 
@@ -431,7 +436,11 @@ pub fn view<'a>(
                 // Send
                 iced::keyboard::Key::Named(
                     iced::keyboard::key::Named::Enter,
-                ) => Some(text_editor::Binding::Custom(Message::Send)),
+                ) => Some(text_editor::Binding::Custom(if state.send_en_mode {
+                    Message::SendTranslatedEnglish
+                } else {
+                    Message::Send
+                })),
                 // Tab
                 iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab) => {
                     Some(text_editor::Binding::Custom(Message::Tab(
@@ -1083,8 +1092,12 @@ pub fn view<'a>(
             }
         });
 
+    let send_mode = crate::screen::dashboard::load_send_button_mode();
+    let hide_send_btn = has_content
+        && !state.chat_search_active
+        && send_mode == crate::screen::dashboard::SendButtonMode::Off;
     let external_send_area: Option<Element<'a, Message>> =
-        (!terminal).then(|| {
+        (!terminal && !hide_send_btn).then(|| {
             build_external_send_area(
                 buffer_kind,
                 state,
@@ -1247,26 +1260,68 @@ pub fn view<'a>(
     )
     .into();
 
-    let input_row_with_extras = match smiley_pos {
-        crate::screen::dashboard::GraphicalEmojisMode::Left => row![]
-            .push(emoji_button)
-            .extend(left_nick_area)
-            .push(input_row)
-            .extend(external_send_area),
-        crate::screen::dashboard::GraphicalEmojisMode::Middle => row![]
-            .extend(left_nick_area)
-            .push(input_row)
-            .push(emoji_button)
-            .extend(external_send_area),
-        crate::screen::dashboard::GraphicalEmojisMode::Right => row![]
-            .extend(left_nick_area)
-            .push(input_row)
-            .extend(external_send_area)
-            .push(emoji_button),
-        crate::screen::dashboard::GraphicalEmojisMode::Off => row![]
-            .extend(left_nick_area)
-            .push(input_row)
-            .extend(external_send_area),
+    let send_on_left = if has_content && !state.chat_search_active {
+        send_mode == crate::screen::dashboard::SendButtonMode::Left
+    } else {
+        matches!(
+            crate::screen::dashboard::load_panel_side(),
+            crate::screen::dashboard::ButtonsSide::Left
+        )
+    };
+    let input_row_with_extras = if send_on_left {
+        match smiley_pos {
+            crate::screen::dashboard::GraphicalEmojisMode::Left => row![]
+                .push(emoji_button)
+                .extend(external_send_area)
+                .extend(left_nick_area)
+                .push(input_row),
+            crate::screen::dashboard::GraphicalEmojisMode::MiddleLeft => row![]
+                .extend(external_send_area)
+                .push(emoji_button)
+                .extend(left_nick_area)
+                .push(input_row),
+            crate::screen::dashboard::GraphicalEmojisMode::MiddleRight => row![]
+                .extend(external_send_area)
+                .extend(left_nick_area)
+                .push(input_row)
+                .push(emoji_button),
+            crate::screen::dashboard::GraphicalEmojisMode::Right => row![]
+                .extend(external_send_area)
+                .extend(left_nick_area)
+                .push(input_row)
+                .push(emoji_button),
+            crate::screen::dashboard::GraphicalEmojisMode::Off => row![]
+                .extend(external_send_area)
+                .extend(left_nick_area)
+                .push(input_row),
+        }
+    } else {
+        match smiley_pos {
+            crate::screen::dashboard::GraphicalEmojisMode::Left => row![]
+                .push(emoji_button)
+                .extend(left_nick_area)
+                .push(input_row)
+                .extend(external_send_area),
+            crate::screen::dashboard::GraphicalEmojisMode::MiddleLeft => row![]
+                .push(emoji_button)
+                .extend(left_nick_area)
+                .push(input_row)
+                .extend(external_send_area),
+            crate::screen::dashboard::GraphicalEmojisMode::MiddleRight => row![]
+                .extend(left_nick_area)
+                .push(input_row)
+                .push(emoji_button)
+                .extend(external_send_area),
+            crate::screen::dashboard::GraphicalEmojisMode::Right => row![]
+                .extend(left_nick_area)
+                .push(input_row)
+                .extend(external_send_area)
+                .push(emoji_button),
+            crate::screen::dashboard::GraphicalEmojisMode::Off => row![]
+                .extend(left_nick_area)
+                .push(input_row)
+                .extend(external_send_area),
+        }
     };
     let input_row_with_extras = input_row_with_extras
         .height(Length::Shrink)
@@ -1669,11 +1724,15 @@ fn build_external_send_area<'a>(
             .into()
     };
 
+    let panel_left = matches!(
+        crate::screen::dashboard::load_panel_side(),
+        crate::screen::dashboard::ButtonsSide::Left
+    );
     match buffer_kind {
         InputBufferKind::Server => {
             let b_hash = tri_btn(
                 text("#")
-                    .size((input_font_size + 3.0))
+                    .size(input_font_size + 3.0)
                     .line_height(LineHeight::Relative(1.0))
                     .font(font::PRIMARY.clone())
                     .style(theme::text::secondary)
@@ -1683,24 +1742,28 @@ fn build_external_send_area<'a>(
             );
             let b_search = tri_btn(
                 crate::icon::search()
-                    .width((input_font_size + 3.0))
-                    .height((input_font_size + 3.0))
+                    .width(input_font_size + 3.0)
+                    .height(input_font_size + 3.0)
                     .style(theme::text::secondary)
                     .into(),
                 Message::ToggleChatSearch,
                 None,
             );
             let b_gear = gear_tri_btn(None);
-            row![b_hash, b_search, b_gear]
-                .spacing(4)
-                .align_y(Alignment::Center)
-                .into()
+            if panel_left {
+                row![b_gear, b_search, b_hash]
+            } else {
+                row![b_hash, b_search, b_gear]
+            }
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .into()
         }
         InputBufferKind::Channel => {
             let b0 = if state.btn0_alt {
                 tri_btn(
                     crate::icon::plus()
-                        .size((input_font_size + 3.0))
+                        .size(input_font_size + 3.0)
                         .style(theme::text::secondary)
                         .into(),
                     Message::UploadSmart,
@@ -1709,7 +1772,7 @@ fn build_external_send_area<'a>(
             } else {
                 smiley_tri_btn(
                     text("\u{263A}\u{FE0E}")
-                        .size((input_font_size + 3.0))
+                        .size(input_font_size + 3.0)
                         .line_height(LineHeight::Relative(1.0))
                         .font(font::PRIMARY.clone())
                         .style(theme::text::secondary)
@@ -1729,7 +1792,7 @@ fn build_external_send_area<'a>(
             } else {
                 tri_btn(
                     crate::icon::people()
-                        .size((input_font_size + 3.0))
+                        .size(input_font_size + 3.0)
                         .style(theme::text::secondary)
                         .into(),
                     Message::TogglePanelNicks,
@@ -1741,7 +1804,7 @@ fn build_external_send_area<'a>(
             } else {
                 tri_btn(
                     text("#")
-                        .size((input_font_size + 3.0))
+                        .size(input_font_size + 3.0)
                         .line_height(LineHeight::Relative(1.0))
                         .font(font::PRIMARY.clone())
                         .style(theme::text::secondary)
@@ -1750,16 +1813,20 @@ fn build_external_send_area<'a>(
                     Some(Message::ToggleBtn2Alt),
                 )
             };
-            row![b0, b1, b2]
-                .spacing(4)
-                .align_y(Alignment::Center)
-                .into()
+            if panel_left {
+                row![b2, b1, b0]
+            } else {
+                row![b0, b1, b2]
+            }
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .into()
         }
         InputBufferKind::Query => {
             let b0 = if state.btn0_alt {
                 tri_btn(
                     crate::icon::plus()
-                        .size((input_font_size + 3.0))
+                        .size(input_font_size + 3.0)
                         .style(theme::text::secondary)
                         .into(),
                     Message::UploadSmart,
@@ -1768,7 +1835,7 @@ fn build_external_send_area<'a>(
             } else {
                 smiley_tri_btn(
                     text("\u{263A}\u{FE0E}")
-                        .size((input_font_size + 3.0))
+                        .size(input_font_size + 3.0)
                         .line_height(LineHeight::Relative(1.0))
                         .font(font::PRIMARY.clone())
                         .style(theme::text::secondary)
@@ -1802,7 +1869,7 @@ fn build_external_send_area<'a>(
             } else {
                 tri_btn(
                     text("#")
-                        .size((input_font_size + 3.0))
+                        .size(input_font_size + 3.0)
                         .line_height(LineHeight::Relative(1.0))
                         .font(font::PRIMARY.clone())
                         .style(theme::text::secondary)
@@ -1812,10 +1879,14 @@ fn build_external_send_area<'a>(
                 )
             };
 
-            row![b0, b1, b2]
-                .spacing(4)
-                .align_y(Alignment::Center)
-                .into()
+            if panel_left {
+                row![b2, b1, b0]
+            } else {
+                row![b0, b1, b2]
+            }
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .into()
         }
     }
 }
@@ -5493,6 +5564,7 @@ async fn upload_to_imgbb(
     Ok(url.to_string())
 }
 
+#[allow(dead_code)]
 async fn upload_to_imgur(
     bytes: Vec<u8>,
     filename: String,

@@ -562,6 +562,9 @@ impl Buffer {
                         empty::Event::MaximizeWindow => Event::MaximizeWindow,
                         empty::Event::CloseWindow => Event::CloseWindow,
                         empty::Event::DragWindow => Event::DragWindow,
+                        empty::Event::PanelSetting(ps) => {
+                            Event::PanelSetting(ps)
+                        }
                     }),
                 )
             }
@@ -1000,6 +1003,9 @@ impl Buffer {
                     config_editor::Event::CloseWindow => Event::CloseWindow,
                     config_editor::Event::DragWindow => Event::DragWindow,
                     config_editor::Event::Close => Event::Close,
+                    config_editor::Event::PanelSetting(ps) => {
+                        Event::PanelSetting(ps)
+                    }
                 });
 
                 (command.map(Message::ConfigEditor), event)
@@ -1067,6 +1073,9 @@ impl Buffer {
                     }
                     logs::Event::CloseWindow => Event::CloseWindow,
                     logs::Event::DragWindow => Event::DragWindow,
+                    logs::Event::PanelSetting(ps) => {
+                        Event::PanelSetting(ps)
+                    }
                 });
 
                 (command.map(Message::Logs), event)
@@ -1176,8 +1185,16 @@ impl Buffer {
                     .map(Message::FileTransfers)
             }
             Buffer::Logs(state) => {
-                logs::view(state, models, config, theme, channels_context)
-                    .map(Message::Logs)
+                logs::view(
+                    state,
+                    clients,
+                    models,
+                    sidebar,
+                    config,
+                    theme,
+                    channels_context,
+                )
+                .map(Message::Logs)
             }
             Buffer::Highlights(state) | Buffer::ChannelMonitor(state) => {
                 let kind = state.kind;
