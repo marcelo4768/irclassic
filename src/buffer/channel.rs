@@ -310,6 +310,7 @@ fn terminal_send_corner_box<'a>() -> Element<'a, Message> {
 pub enum Event {
     DisconnectServer(Server),
     PanelSetting(super::right_panel::PanelSetting),
+    SaveAndReloadConfig,
     ContextMenu(context_menu::Event),
     OpenBuffers(Server, Vec<(Target, BufferAction)>),
     OpenInternalBuffer(buffer::Internal),
@@ -1553,7 +1554,32 @@ impl Channel {
         config: &Config,
     ) -> (Task<Message>, Option<Event>) {
         match message {
-            Message::RightPanel(action) => match action {
+            Message::RightPanel(action) => {
+                let pending_name = self
+                    .right_panel
+                    .add_server_form
+                    .name
+                    .trim()
+                    .to_string();
+                if let Some(saved) =
+                    self.right_panel.handle_add_server_action(action.clone())
+                {
+                    if saved && !pending_name.is_empty() {
+                        let server = Server::from(
+                            std::sync::Arc::<str>::from(pending_name),
+                        );
+                        return (
+                            Task::none(),
+                            Some(Event::OpenServerStatus(server)),
+                        );
+                    }
+                    return if saved {
+                        (Task::none(), Some(Event::SaveAndReloadConfig))
+                    } else {
+                        (Task::none(), None)
+                    };
+                }
+                match action {
                 super::right_panel::Action::ToggleFullscreenWindow => {
                     (Task::none(), Some(Event::ToggleFullscreenWindow))
                 }
@@ -1563,6 +1589,10 @@ impl Channel {
                         crate::screen::dashboard::sidebar::Message::Connect(srv),
                     )),
                 ),
+                super::right_panel::Action::EditServer(srv) => {
+                    self.right_panel.open_edit_server(&srv);
+                    (Task::none(), None)
+                }
                 super::right_panel::Action::DisconnectServer(srv) => {
                     (Task::none(), Some(Event::DisconnectServer(srv)))
                 }
@@ -1597,6 +1627,11 @@ impl Channel {
                 super::right_panel::Action::Scrolled(scroll) => {
                     self.right_panel.viewport_height =
                         scroll.viewport.bounds.height;
+                    if self.right_panel.mode == super::right_panel::Mode::Config
+                    {
+                        self.right_panel.config_scroll_offset =
+                            scroll.viewport.absolute_offset();
+                    }
                     (Task::none(), None)
                 }
                 super::right_panel::Action::SearchChanged(q) => {
@@ -1795,10 +1830,21 @@ impl Channel {
                 super::right_panel::Action::MenuSaveAndReloadConfig => {
                     (Task::none(), None)
                 }
+                super::right_panel::Action::AddServerMsg(_)
+                | super::right_panel::Action::SelectPresetServer(_)
+                | super::right_panel::Action::TogglePresets
+                | super::right_panel::Action::AddServerCancel => {
+                    (Task::none(), None)
+                }
                 super::right_panel::Action::PanelSetting(ps) => {
                     (Task::none(), Some(Event::PanelSetting(ps)))
                 }
-            },
+                super::right_panel::Action::ToggleAppLang => {
+                    crate::screen::dashboard::toggle_app_lang();
+                    (Task::none(), None)
+                }
+                }
+            }
             Message::ScrollView(message) => {
                 let (command, event) = self.scroll_view.update(
                     message,
@@ -2205,7 +2251,7 @@ impl Channel {
                         self.right_panel.search_focused = true;
                         (Task::batch([command, iced::widget::operation::focus(self.right_panel.search_id.clone())]), None)
                     }
-                    Some(input_view::Event::ToggleServerChannelList) | Some(input_view::Event::OpenSwissTransfer) => (command, None),
+                    Some(input_view::Event::ToggleServerChannelList) | Some(input_view::Event::OpenAddServer) | Some(input_view::Event::OpenSwissTransfer) => (command, None),
                     Some(input_view::Event::HidePanel) => {
                         self.scroll_view.cancel_pending_reaction();
                         self.right_panel.mode =

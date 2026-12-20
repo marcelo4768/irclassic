@@ -15,10 +15,16 @@ static START_LOGO_HANDLE: LazyLock<image::Handle> = LazyLock::new(|| {
         include_bytes!("../../assets/logo.png").as_slice(),
     )
 });
-static WINK_LOGO_HANDLE: LazyLock<image::Handle> = LazyLock::new(|| {
-    image::Handle::from_bytes(
-        include_bytes!("../../assets/wink.png").as_slice(),
-    )
+static WINK_LOGOS: LazyLock<[image::Handle; 7]> = LazyLock::new(|| {
+    [
+        image::Handle::from_bytes(include_bytes!("../../assets/wink1.png").as_slice()),
+        image::Handle::from_bytes(include_bytes!("../../assets/wink2.png").as_slice()),
+        image::Handle::from_bytes(include_bytes!("../../assets/wink3.png").as_slice()),
+        image::Handle::from_bytes(include_bytes!("../../assets/wink4.png").as_slice()),
+        image::Handle::from_bytes(include_bytes!("../../assets/wink5.png").as_slice()),
+        image::Handle::from_bytes(include_bytes!("../../assets/wink6.png").as_slice()),
+        image::Handle::from_bytes(include_bytes!("../../assets/wink7.png").as_slice()),
+    ]
 });
 
 use crate::Theme;
@@ -30,6 +36,12 @@ pub enum Message {
     RightPanel(super::right_panel::Action),
     ScrollToManual(f32),
     ToggleAutoLang,
+    ToggleManualBuffersPanel,
+    RevealBuffersPanel,
+    ManualToggleChannelList,
+    ManualOpenAddServer,
+    ManualToggleConfig,
+    CycleWinkLogo,
 }
 
 pub enum Event {
@@ -47,6 +59,7 @@ pub enum Event {
     CloseWindow,
     DragWindow,
     PanelSetting(crate::buffer::right_panel::PanelSetting),
+    SaveAndReloadConfig,
 }
 
 #[derive(Debug, Clone)]
@@ -55,6 +68,8 @@ pub struct Empty {
     pub dummy_server: Server,
     pub scroll_id: iced::widget::Id,
     pub manual_only: bool,
+    pub panel_revealed: bool,
+    pub wink_index: usize,
 }
 
 impl Default for Empty {
@@ -72,6 +87,8 @@ impl Empty {
             dummy_server: Server::from(std::sync::Arc::<str>::from("")),
             scroll_id: iced::widget::Id::unique(),
             manual_only: false,
+            panel_revealed: true,
+            wink_index: 0,
         }
     }
 
@@ -88,7 +105,28 @@ impl Empty {
         storage: &mut storage::Manager,
     ) -> (Task<Message>, Option<Event>) {
         match message {
-            Message::RightPanel(action) => match action {
+            Message::RightPanel(action) => {
+                let pending_name =
+                    self.right_panel.add_server_form.name.trim().to_string();
+                if let Some(saved) =
+                    self.right_panel.handle_add_server_action(action.clone())
+                {
+                    if saved && !pending_name.is_empty() {
+                        let server = Server::from(std::sync::Arc::<str>::from(
+                            pending_name,
+                        ));
+                        return (
+                            Task::none(),
+                            Some(Event::OpenServerStatus(server)),
+                        );
+                    }
+                    return if saved {
+                        (Task::none(), Some(Event::SaveAndReloadConfig))
+                    } else {
+                        (Task::none(), None)
+                    };
+                }
+                match action {
                 super::right_panel::Action::ToggleFullscreenWindow => {
                     (Task::none(), Some(Event::ToggleFullscreenWindow))
                 }
@@ -98,6 +136,10 @@ impl Empty {
                         crate::screen::dashboard::sidebar::Message::Connect(srv),
                     )),
                 ),
+                super::right_panel::Action::EditServer(srv) => {
+                    self.right_panel.open_edit_server(&srv);
+                    (Task::none(), None)
+                }
                 super::right_panel::Action::DisconnectServer(srv) => {
                     (Task::none(), Some(Event::DisconnectServer(srv)))
                 }
@@ -110,6 +152,11 @@ impl Empty {
                 super::right_panel::Action::Scrolled(scroll) => {
                     self.right_panel.viewport_height =
                         scroll.viewport.bounds.height;
+                    if self.right_panel.mode == super::right_panel::Mode::Config
+                    {
+                        self.right_panel.config_scroll_offset =
+                            scroll.viewport.absolute_offset();
+                    }
                     (Task::none(), None)
                 }
                 super::right_panel::Action::SearchChanged(q) => {
@@ -172,31 +219,9 @@ impl Empty {
                     storage.clear_model(history::Kind::from(upstream));
                     (Task::none(), None)
                 }
-                super::right_panel::Action::OpenChannelList(srv) => {
-                    let is_needed = clients
-                        .get_channel_discovery_manager(&srv)
-                        .is_none_or(
-                            data::channel_discovery::Manager::needs_fetch_or_refetch,
-                        );
-
-                    if is_needed {
-                        let cmd = data::command::Irc::List(None, None);
-                        let input = data::Input::from_command(
-                            buffer::Upstream::Server(srv.clone()),
-                            cmd,
-                        );
-                        if let Some(encoded) = input.encoded() {
-                            clients.send_from_buffer(
-                                &input.buffer,
-                                encoded,
-                                data::rate_limit::TokenPriority::User,
-                            );
-                        }
-                    }
-
-                    self.right_panel.channel_list_server = Some(srv);
+                super::right_panel::Action::OpenChannelList(_) => {
                     self.right_panel.mode =
-                        super::right_panel::Mode::ChannelList;
+                        super::right_panel::Mode::BuffersList;
                     self.right_panel.search.clear();
                     self.right_panel.search_focused = false;
                     (Task::none(), None)
@@ -209,13 +234,7 @@ impl Empty {
                     ));
                     (Task::none(), Some(Event::CloseQuery(srv, q)))
                 }
-                super::right_panel::Action::ClickedOutside => {
-                    self.right_panel.mode = super::right_panel::Mode::Hidden;
-                    self.right_panel.opened_by_wheel = false;
-                    self.right_panel.search.clear();
-                    self.right_panel.search_focused = false;
-                    (Task::none(), None)
-                }
+                super::right_panel::Action::ClickedOutside => (Task::none(), None),
                 super::right_panel::Action::MinimizeWindow => {
                     (Task::none(), Some(Event::MinimizeWindow))
                 }
@@ -238,10 +257,21 @@ impl Empty {
                 super::right_panel::Action::MenuSaveAndReloadConfig => {
                     (Task::none(), None)
                 }
+                super::right_panel::Action::AddServerMsg(_)
+                | super::right_panel::Action::SelectPresetServer(_)
+                | super::right_panel::Action::TogglePresets
+                | super::right_panel::Action::AddServerCancel => {
+                    (Task::none(), None)
+                }
                 super::right_panel::Action::PanelSetting(ps) => {
                     (Task::none(), Some(Event::PanelSetting(ps)))
                 }
-            },
+                super::right_panel::Action::ToggleAppLang => {
+                    crate::screen::dashboard::toggle_app_lang();
+                    (Task::none(), None)
+                }
+                }
+            }
             Message::ScrollToManual(y) => (
                 iced::widget::operation::scroll_to(
                     self.scroll_id.clone(),
@@ -257,6 +287,36 @@ impl Empty {
                 crate::screen::dashboard::toggle_app_lang();
                 (Task::none(), None)
             }
+            Message::RevealBuffersPanel
+            | Message::ToggleManualBuffersPanel
+            | Message::ManualToggleChannelList
+            | Message::ManualToggleConfig => {
+                self.panel_revealed = true;
+                self.right_panel.mode = super::right_panel::Mode::BuffersList;
+                self.right_panel.opened_by_wheel = false;
+                self.right_panel.search.clear();
+                self.right_panel.search_focused = false;
+                (Task::none(), None)
+            }
+            Message::ManualOpenAddServer => {
+                self.panel_revealed = true;
+                if self.right_panel.mode == super::right_panel::Mode::AddServer
+                {
+                    let _ = self.right_panel.handle_add_server_action(
+                        super::right_panel::Action::AddServerCancel,
+                    );
+                } else {
+                    self.right_panel.mode = super::right_panel::Mode::AddServer;
+                    self.right_panel.opened_by_wheel = false;
+                    self.right_panel.search.clear();
+                    self.right_panel.search_focused = false;
+                }
+                (Task::none(), None)
+            }
+            Message::CycleWinkLogo => {
+                self.wink_index = (self.wink_index + 1) % 7;
+                (Task::none(), None)
+            }
         }
     }
 
@@ -268,34 +328,17 @@ impl Empty {
 fn circle_icon_btn<'a>(
     handle: image::Handle,
     diameter: f32,
-    msg: Message,
 ) -> Element<'a, Message> {
-    button(
+    container(
         image(handle)
             .width(diameter)
             .height(diameter)
             .content_fit(iced::ContentFit::Contain),
     )
-    .width(diameter)
-    .height(diameter)
-    .padding(0)
-    .style(move |_theme: &Theme, status| {
-        let hovered = matches!(status, button::Status::Hovered);
-        button::Style {
-            background: None,
-            border: iced::Border {
-                radius: (diameter / 2.0).into(),
-                width: if hovered { 2.0 } else { 0.0 },
-                color: if hovered {
-                    iced::Color::from_rgb8(0xa6, 0x8c, 0x44)
-                } else {
-                    iced::Color::TRANSPARENT
-                },
-            },
-            ..Default::default()
-        }
-    })
-    .on_press(msg)
+    .width(Length::Fixed(diameter))
+    .height(Length::Fixed(diameter))
+    .align_x(alignment::Horizontal::Center)
+    .align_y(alignment::Vertical::Center)
     .into()
 }
 
@@ -321,90 +364,44 @@ pub fn view<'a>(
         } else {
             "Welcome to IRClassic"
         };
-        let press_label = if use_es {
-            "Pulsa para empezar"
-        } else {
-            "Press to start"
-        };
-        let bubble_base: Element<'a, Message> = container(
-            column![
-                text(welcome_title).size(base_font * 2.0),
-                text(press_label).size(base_font * 2.0),
-            ]
-            .spacing(20)
-            .align_x(iced::Alignment::Center),
+        let bubble_prompt: Element<'a, Message> = container(
+            column![text(welcome_title).size(base_font * 2.0)]
+                .align_x(iced::Alignment::Center),
         )
         .padding(padding::vertical(22).horizontal(36))
-        .style(crate::theme::container::buffer_text_input)
+        .style(|theme: &Theme| {
+            let terminal = crate::screen::dashboard::terminal_skin_enabled();
+            container::Style {
+                background: Some(theme.styles().general.background.into()),
+                border: iced::Border {
+                    radius: if terminal { 0.0.into() } else { 10.0.into() },
+                    width: 1.5,
+                    color: if terminal { iced::Color::WHITE } else { theme.styles().buffer.background_text_input },
+                },
+                ..Default::default()
+            }
+        })
         .into();
-
-        let bubble_prompt: Element<'a, Message> = {
-                let lang_btn = button(
-                    container(
-                        text(if use_es { "ES" } else { "EN" })
-                            .size(11)
-                            .font(crate::font::PRIMARY.clone())
-                            .style(crate::theme::text::primary),
-                    )
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .align_x(iced::Alignment::Center)
-                    .align_y(iced::Alignment::Center),
-                )
-                .width(34)
-                .height(34)
-                .padding(0)
-                .style(|theme: &Theme, status| {
-                    let hovered = matches!(status, button::Status::Hovered);
-                    let yellow = iced::Color::from_rgb8(0xa6, 0x8c, 0x44);
-                    button::Style {
-                        background: Some(
-                            theme.styles().general.background.into(),
-                        ),
-                        text_color: theme.styles().text.primary.color,
-                        border: iced::Border {
-                            radius: 17.0.into(),
-                            width: 1.5,
-                            color: if hovered {
-                                yellow
-                            } else {
-                                theme.styles().general.border
-                            },
-                        },
-                        ..Default::default()
-                    }
-                })
-                .on_press(Message::ToggleAutoLang);
-
-                iced::widget::stack![
-                    bubble_base,
-                    container(lang_btn)
-                        .width(Length::Fill)
-                        .height(Length::Fill)
-                        .padding(padding::right(8).bottom(8))
-                        .align_x(alignment::Horizontal::Right)
-                        .align_y(alignment::Vertical::Bottom),
-                ]
-                .into()
-            };
 
         let start_button = circle_icon_btn(
             START_LOGO_HANDLE.clone(),
             192.0,
-            Message::RightPanel(
-                super::right_panel::Action::MenuSaveAndReloadConfig,
-            ),
         );
 
         let hero_box = container(
-            column![bubble_prompt, start_button]
-                .spacing(28)
-                .align_x(iced::Alignment::Center),
+            column![
+                Space::new().height(Length::Fill),
+                bubble_prompt,
+                Space::new().height(Length::Fill),
+                start_button,
+                Space::new().height(Length::Fill),
+            ]
+            .height(Length::Fill)
+            .align_x(iced::Alignment::Center),
         )
         .width(Length::Fill)
         .height(Length::Fixed(hero_h))
-        .align_x(alignment::Horizontal::Center)
-        .align_y(alignment::Vertical::Center);
+        .align_x(alignment::Horizontal::Center);
 
         let manual_label = if use_es {
             "Manual de usuario"
@@ -427,56 +424,40 @@ pub fn view<'a>(
         )
         .padding(padding::vertical(10).horizontal(22))
         .style(|theme: &Theme, status| {
-            let base = crate::theme::container::buffer_text_input(theme);
+            let terminal = crate::screen::dashboard::terminal_skin_enabled();
             let hovered = matches!(status, button::Status::Hovered);
             button::Style {
-                background: base.background,
+                background: Some(theme.styles().general.background.into()),
                 text_color: theme.styles().text.primary.color,
                 border: iced::Border {
-                    radius: base.border.radius,
-                    width: if hovered { 1.5 } else { 0.0 },
-                    color: if hovered {
-                        iced::Color::from_rgb8(0xa6, 0x8c, 0x44)
-                    } else {
-                        iced::Color::TRANSPARENT
-                    },
+                    radius: if terminal { 0.0.into() } else { 10.0.into() },
+                    width: 1.5,
+                    color: if hovered || terminal { iced::Color::WHITE } else { theme.styles().buffer.background_text_input },
                 },
                 ..Default::default()
             }
         })
         .on_press(Message::ScrollToManual((hero_h - 16.0).max(0.0)));
 
-        let wink_button = circle_icon_btn(
-            WINK_LOGO_HANDLE.clone(),
+        let wink_button = button(circle_icon_btn(
+            WINK_LOGOS[state.wink_index].clone(),
             288.0,
-            Message::RightPanel(
-                super::right_panel::Action::MenuSaveAndReloadConfig,
-            ),
-        );
+        ))
+        .padding(0)
+        .style(|_, _| button::Style::default())
+        .on_press(Message::CycleWinkLogo);
 
-        let page = if state.manual_only {
-            column![
-                Space::new().height(24),
-                container(text(manual_body)).width(720),
-                Space::new().height(20),
-                wink_button,
-                Space::new().height(48),
-            ]
-            .width(Length::Fill)
-            .align_x(iced::Alignment::Center)
-        } else {
-            column![
-                hero_box,
-                manual_title,
-                Space::new().height(56),
-                container(text(manual_body)).width(720),
-                Space::new().height(20),
-                wink_button,
-                Space::new().height(48),
-            ]
-            .width(Length::Fill)
-            .align_x(iced::Alignment::Center)
-        };
+        let page = column![
+            hero_box,
+            manual_title,
+            Space::new().height(56),
+            container(text(manual_body)).width(720),
+            Space::new().height(20),
+            wink_button,
+            Space::new().height(48),
+        ]
+        .width(Length::Fill)
+        .align_x(iced::Alignment::Center);
 
         Scrollable::new(page)
             .id(scroll_id.clone())
@@ -504,14 +485,126 @@ pub fn view<'a>(
     )
     .map(Message::RightPanel);
 
+    let panel_slot = super::right_panel::view(
+        &state.right_panel,
+        false,
+        false,
+        super::right_panel::ActiveContext::Empty,
+        &[],
+        clients,
+        models,
+        sidebar,
+        config,
+        theme,
+    )
+    .map(Message::RightPanel);
+
+    let empty_buffers_hint: Option<Element<'a, Message>> = (state
+        .right_panel
+        .mode
+        != super::right_panel::Mode::AddServer
+        && clients.is_empty())
+    .then(|| {
+        let panel_w = config
+            .buffer
+            .channel
+            .nicklist
+            .width
+            .unwrap_or(228.0)
+            .max(228.0);
+        let line_skin = crate::screen::dashboard::line_skin_enabled();
+        let btn_plus = button(
+            container(
+                crate::icon::plus()
+                    .size(base_font + 3.0)
+                    .style(crate::theme::text::secondary),
+            )
+            .width(Length::Fill)
+            .height(Length::Fixed((base_font * 1.2 + 21.0).round()))
+            .align_x(alignment::Horizontal::Center)
+            .align_y(alignment::Vertical::Center),
+        )
+        .width(Length::Fixed(((panel_w - 8.0) / 3.0).max(28.0)))
+        .padding(0)
+        .style(move |theme: &Theme, status| {
+            let base = crate::theme::container::buffer_text_input(theme);
+            let active = matches!(
+                status,
+                button::Status::Hovered | button::Status::Pressed
+            );
+            button::Style {
+                background: if line_skin {
+                    Some(theme.styles().general.background.into())
+                } else {
+                    base.background
+                },
+                text_color: theme.styles().text.primary.color,
+                border: iced::Border {
+                    radius: 10.0.into(),
+                    width: if active || line_skin { 1.5 } else { 0.0 },
+                    color: if active {
+                        iced::Color::WHITE
+                    } else if line_skin {
+                        theme.styles().buffer.background_text_input
+                    } else {
+                        iced::Color::TRANSPARENT
+                    },
+                },
+                ..Default::default()
+            }
+        })
+        .on_press(Message::ManualOpenAddServer);
+        let top_label = crate::screen::dashboard::tr("Press", "Presiona");
+        let bottom_label = crate::screen::dashboard::tr(
+            "to join a chat",
+            "para ingresar a un chat",
+        );
+        container(
+            container(
+                column![
+                    text(top_label)
+                        .style(crate::theme::text::secondary)
+                        .align_x(alignment::Horizontal::Center),
+                    btn_plus,
+                    text(bottom_label)
+                        .width(Length::Fill)
+                        .align_x(alignment::Horizontal::Center)
+                        .style(crate::theme::text::secondary),
+                ]
+                .spacing(8)
+                .width(Length::Fill)
+                .align_x(alignment::Horizontal::Center),
+            )
+            .width(Length::Fixed(panel_w))
+            .height(Length::Fill)
+            .padding(padding::horizontal(12))
+            .align_x(alignment::Horizontal::Center)
+            .align_y(alignment::Vertical::Center),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(padding::top(8).bottom(8).right(8))
+        .align_x(alignment::Horizontal::Right)
+        .into()
+    });
+
     iced::widget::stack![
         center_prompt,
-        container(header_only)
+        container(panel_slot)
             .width(Length::Fill)
-            .padding(padding::right(8))
+            .height(Length::Fill)
+            .padding(padding::top(8).bottom(8).right(8))
             .align_x(alignment::Horizontal::Right)
             .align_y(alignment::Vertical::Top),
     ]
+    .extend(empty_buffers_hint)
+    .push(
+        container(header_only)
+            .width(Length::Fill)
+            .padding(padding::top(8).right(8))
+            .align_x(alignment::Horizontal::Right)
+            .align_y(alignment::Vertical::Top),
+    )
     .width(Length::Fill)
     .height(Length::Fill)
     .into()

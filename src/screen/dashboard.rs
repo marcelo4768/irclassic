@@ -53,8 +53,7 @@ const FOCUS_HISTORY_LEN: usize = 8;
 const SAVE_AFTER: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone)]
-pub struct AddServerForm {
-    pub editing_original_name: Option<String>,
+pub(crate) struct AddServerForm {
     pub name: String,
     pub autoconnect: bool,
     pub server: String,
@@ -67,10 +66,180 @@ pub struct AddServerForm {
     pub delay: String,
     pub channels: String,
     pub post_command: String,
-    #[allow(dead_code)]
-    pub error: Option<String>,
-    pub field_ids: [iced::widget::Id; 9],
-    pub focused_field: usize,
+}
+
+impl AddServerForm {
+    pub(crate) fn apply_msg(&mut self, msg: AddServerMsg) {
+        match msg {
+            AddServerMsg::Name(v) => self.name = v,
+            AddServerMsg::ToggleAutoconnect => {
+                self.autoconnect = !self.autoconnect;
+            }
+            AddServerMsg::Server(v) => self.server = v,
+            AddServerMsg::Port(v) => self.port = v,
+            AddServerMsg::ToggleTls => self.use_tls = !self.use_tls,
+            AddServerMsg::ToggleWebsocket => {
+                self.websocket = !self.websocket;
+            }
+            AddServerMsg::SaslUser(v) => self.sasl_user = v,
+            AddServerMsg::SaslPass(v) => self.sasl_pass = v,
+            AddServerMsg::Nickname(v) => self.nickname = v,
+            AddServerMsg::Delay(v) => self.delay = v,
+            AddServerMsg::Channels(v) => self.channels = v,
+            AddServerMsg::PostCommand(v) => self.post_command = v,
+            AddServerMsg::Submit => {}
+        }
+    }
+}
+
+pub(crate) fn load_preset_servers() -> Vec<AddServerForm> {
+    let embedded = include_str!("../../servidores preconfigurados.txt");
+    let content = if embedded.trim().is_empty() {
+        std::fs::read_to_string(Config::path()).unwrap_or_default()
+    } else {
+        embedded.to_string()
+    };
+    if content.trim().is_empty() {
+        return Vec::new();
+    }
+    let mut presets: Vec<AddServerForm> = Vec::new();
+    let mut current: Option<AddServerForm> = None;
+    let mut in_sasl = false;
+    let unquote =
+        |s: &str| s.trim().trim_matches('"').trim_matches('\'').to_string();
+    for line in content.lines() {
+        let t = line.trim();
+        if t.starts_with('[') && t.ends_with(']') {
+            let sec = &t[1..t.len() - 1];
+            if let Some(rest) = sec.strip_prefix("servers.") {
+                if let Some((srv_name, sub)) = rest.split_once('.') {
+                    if current.as_ref().is_some_and(|f| f.name == srv_name) {
+                        in_sasl = sub.starts_with("sasl");
+                        continue;
+                    }
+                } else {
+                    if let Some(prev) = current.take() {
+                        presets.push(prev);
+                    }
+                    in_sasl = false;
+                    current = Some(AddServerForm {
+                        name: srv_name_clean(rest),
+                        ..Default::default()
+                    });
+                    continue;
+                }
+            }
+            if let Some(prev) = current.take() {
+                presets.push(prev);
+            }
+            in_sasl = false;
+            continue;
+        }
+        let Some(form) = current.as_mut() else {
+            continue;
+        };
+        let Some((k, v)) = t.split_once('=') else {
+            continue;
+        };
+        let (k, v) = (k.trim(), v.trim());
+        if in_sasl {
+            if k == "username" {
+                form.sasl_user = unquote(v);
+            }
+            continue;
+        }
+        match k {
+            "server" => form.server = unquote(v),
+            "port" => form.port = unquote(v),
+            "use_tls" => form.use_tls = v == "true",
+            "autoconnect" => form.autoconnect = v == "true",
+            "use_websocket" => form.websocket = v == "true",
+            "nickname" => form.nickname = unquote(v),
+            "reconnect_delay" => form.delay = unquote(v),
+            "channels" => {
+                let inner = v.trim_start_matches('[').trim_end_matches(']');
+                form.channels = inner
+                    .split(',')
+                    .map(unquote)
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+            }
+            "on_connect" => {
+                let inner = v.trim_start_matches('[').trim_end_matches(']');
+                form.post_command =
+                    inner.split(',').map(unquote).next().unwrap_or_default();
+            }
+            _ => {}
+        }
+    }
+    if let Some(prev) = current {
+        presets.push(prev);
+    }
+    presets.truncate(3);
+    presets
+}
+
+pub(crate) fn load_server_form_from_config(target_name: &str) -> Option<AddServerForm> {
+    let content = std::fs::read_to_string(Config::path()).ok()?;
+    let mut form: Option<AddServerForm> = None;
+    let mut in_sasl = false;
+    let unquote = |s: &str| s.trim().trim_matches('"').trim_matches('\'').to_string();
+
+    for line in content.lines() {
+        let t = line.trim();
+        if t.starts_with('[') && t.ends_with(']') {
+            let sec = &t[1..t.len() - 1];
+            if let Some(rest) = sec.strip_prefix("servers.") {
+                if let Some((srv_name, sub)) = rest.split_once('.') {
+                    if srv_name_clean(srv_name) == target_name && form.is_some() {
+                        in_sasl = sub.starts_with("sasl");
+                        continue;
+                    }
+                } else if srv_name_clean(rest) == target_name {
+                    in_sasl = false;
+                    form = Some(AddServerForm { name: target_name.to_string(), ..Default::default() });
+                    continue;
+                }
+            }
+            if form.is_some() { break; }
+            continue;
+        }
+        let Some(f) = form.as_mut() else { continue };
+        let Some((k, v)) = t.split_once('=') else { continue };
+        let (k, v) = (k.trim(), v.trim());
+        if in_sasl {
+            match k {
+                "username" => f.sasl_user = unquote(v),
+                "password" => f.sasl_pass = unquote(v),
+                _ => {}
+            }
+            continue;
+        }
+        match k {
+            "server" => f.server = unquote(v),
+            "port" => f.port = unquote(v),
+            "use_tls" => f.use_tls = v == "true",
+            "autoconnect" => f.autoconnect = v == "true",
+            "use_websocket" => f.websocket = v == "true",
+            "nickname" => f.nickname = unquote(v),
+            "reconnect_delay" => f.delay = unquote(v),
+            "channels" => {
+                let inner = v.trim_start_matches('[').trim_end_matches(']');
+                f.channels = inner.split(',').map(unquote).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
+            }
+            "on_connect" => {
+                let inner = v.trim_start_matches('[').trim_end_matches(']');
+                f.post_command = inner.split(',').map(unquote).next().unwrap_or_default();
+            }
+            _ => {}
+        }
+    }
+    form
+}
+
+fn srv_name_clean(raw: &str) -> String {
+    raw.trim().trim_matches('"').trim_matches('\'').to_string()
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -311,15 +480,13 @@ fn save_terminal_skin(enabled: bool) {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ZoneMode
- {
+pub enum ZoneMode {
     On,
     Auto,
     Off,
 }
 
-impl ZoneMode
- {
+impl ZoneMode {
     pub fn label(self) -> &'static str {
         match self {
             Self::On => "On",
@@ -352,8 +519,6 @@ impl ZoneMode
         }
     }
 }
-
-
 
 pub fn emoticons_enabled() -> bool {
     let path = environment::data_dir().join("use_emoticons.txt");
@@ -406,7 +571,6 @@ impl InboxMode {
         }
     }
 }
-
 
 pub fn load_graphical_inbox_mode() -> InboxMode {
     let path = environment::data_dir().join("graphical_zone_inbox.txt");
@@ -554,10 +718,14 @@ impl AppLang {
 pub fn load_app_lang() -> AppLang {
     let path = environment::data_dir().join("app_lang.txt");
     match std::fs::read_to_string(path) {
-        Ok(s) if matches!(
-            s.trim().to_ascii_lowercase().as_str(),
-            "es" | "español" | "spanish"
-        ) => AppLang::Es,
+        Ok(s)
+            if matches!(
+                s.trim().to_ascii_lowercase().as_str(),
+                "es" | "español" | "spanish"
+            ) =>
+        {
+            AppLang::Es
+        }
         _ => AppLang::En,
     }
 }
@@ -607,17 +775,13 @@ fn save_graphical_nick_button(enabled: bool) {
     let _ = std::fs::write(path, if enabled { "1" } else { "0" });
 }
 
-pub fn load_graphical_topic_mode() -> ZoneMode
- {
+pub fn load_graphical_topic_mode() -> ZoneMode {
     let path = environment::data_dir().join("graphical_zone_topic.txt");
     std::fs::read_to_string(path)
-        .map_or(ZoneMode
-::Off, |s| ZoneMode
-::from_code(&s))
+        .map_or(ZoneMode::Off, |s| ZoneMode::from_code(&s))
 }
 
-fn save_graphical_topic_mode(mode: ZoneMode
-) {
+fn save_graphical_topic_mode(mode: ZoneMode) {
     let path = environment::data_dir().join("graphical_zone_topic.txt");
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -652,24 +816,17 @@ pub fn save_panel_side(side: ButtonsSide) {
     );
 }
 
-pub fn load_graphical_panel_mode() -> ZoneMode
- {
+pub fn load_graphical_panel_mode() -> ZoneMode {
     let path = environment::data_dir().join("graphical_zone_panel.txt");
     match std::fs::read_to_string(path)
-        .map_or(ZoneMode
-::On, |s| ZoneMode
-::from_code(&s))
+        .map_or(ZoneMode::On, |s| ZoneMode::from_code(&s))
     {
-        ZoneMode
-::Auto => ZoneMode
-::Auto,
-        _ => ZoneMode
-::On,
+        ZoneMode::Auto => ZoneMode::Auto,
+        _ => ZoneMode::On,
     }
 }
 
-fn save_graphical_panel_mode(mode: ZoneMode
-) {
+fn save_graphical_panel_mode(mode: ZoneMode) {
     let path = environment::data_dir().join("graphical_zone_panel.txt");
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -726,17 +883,13 @@ pub fn save_buttons_side(side: ButtonsSide) {
     );
 }
 
-pub fn load_graphical_buttons_mode() -> ZoneMode
- {
+pub fn load_graphical_buttons_mode() -> ZoneMode {
     let path = environment::data_dir().join("graphical_zone_buttons.txt");
     std::fs::read_to_string(path)
-        .map_or(ZoneMode
-::On, |s| ZoneMode
-::from_code(&s))
+        .map_or(ZoneMode::On, |s| ZoneMode::from_code(&s))
 }
 
-fn save_graphical_buttons_mode(mode: ZoneMode
-) {
+fn save_graphical_buttons_mode(mode: ZoneMode) {
     let path = environment::data_dir().join("graphical_zone_buttons.txt");
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -965,7 +1118,6 @@ static RIGHT_SUBVIEW_OPEN: std::sync::atomic::AtomicBool =
 pub fn is_right_subview_open() -> bool {
     RIGHT_SUBVIEW_OPEN.load(std::sync::atomic::Ordering::Relaxed)
 }
-
 
 #[allow(dead_code)]
 pub fn display_theme(base: &Theme) -> Theme {
@@ -1263,6 +1415,38 @@ fn save_feature_flags(translate_enabled: bool, reactions_enabled: bool) {
         TranslateMode::Off
     };
     save_translate_and_reactions(mode, reactions_enabled);
+}
+
+pub fn load_dm_toast_enabled() -> bool {
+    let path = mode_data_file("dm_toast.txt");
+    std::fs::read_to_string(path)
+        .ok()
+        .map(|s| s.trim() != "0")
+        .unwrap_or(true)
+}
+
+fn save_dm_toast_enabled(enabled: bool) {
+    let path = mode_data_file("dm_toast.txt");
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(path, if enabled { "1" } else { "0" });
+}
+
+pub fn load_highlight_toast_enabled() -> bool {
+    let path = mode_data_file("highlight_toast.txt");
+    std::fs::read_to_string(path)
+        .ok()
+        .map(|s| s.trim() != "0")
+        .unwrap_or(true)
+}
+
+fn save_highlight_toast_enabled(enabled: bool) {
+    let path = mode_data_file("highlight_toast.txt");
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(path, if enabled { "1" } else { "0" });
 }
 
 fn is_argos_translate_installed() -> bool {
@@ -1817,7 +2001,6 @@ fn purge_expired_ignores() -> bool {
 impl Default for AddServerForm {
     fn default() -> Self {
         Self {
-            editing_original_name: None,
             name: String::new(),
             autoconnect: false,
             server: String::new(),
@@ -1830,15 +2013,12 @@ impl Default for AddServerForm {
             delay: String::new(),
             channels: String::new(),
             post_command: String::new(),
-            error: None,
-            field_ids: std::array::from_fn(|_| iced::widget::Id::unique()),
-            focused_field: 0,
         }
     }
 }
 
 #[derive(Debug, Clone)]
-pub enum AddServerMsg {
+pub(crate) enum AddServerMsg {
     Name(String),
     ToggleAutoconnect,
     Server(String),
@@ -1880,7 +2060,6 @@ pub struct Dashboard {
     buffer_history: VecDeque<buffer::Upstream>,
     font_picker_families: Option<Vec<String>>,
     font_picker_prev: Option<(String, u8, String)>,
-    add_server_form: Option<AddServerForm>,
     is_fullscreen: bool,
     show_recents_bar: bool,
     imgur_client_id_input: String,
@@ -1893,12 +2072,9 @@ pub struct Dashboard {
     pub chat_border_line: bool,
     pub buttons_auto_hide: bool,
     pub terminal_skin: bool,
-    pub graphical_topic_mode: ZoneMode
-,
-    pub graphical_panel_mode: ZoneMode
-,
-    pub graphical_buttons_mode: ZoneMode
-,
+    pub graphical_topic_mode: ZoneMode,
+    pub graphical_panel_mode: ZoneMode,
+    pub graphical_buttons_mode: ZoneMode,
     pub graphical_inbox_mode: InboxMode,
     pub graphical_emojis_mode: GraphicalEmojisMode,
     pub send_button_mode: SendButtonMode,
@@ -1938,7 +2114,6 @@ pub struct Dashboard {
     pub ignored_draft_nicks: Vec<String>,
     pub ignored_selected_nick: Option<String>,
     pub url_preview_modal: Option<(url::Url, UrlPreviewModalState)>,
-    pub add_server_panel_search: String,
     pub font_picker_search: String,
     pub theme_picker_search: String,
 }
@@ -1979,34 +2154,12 @@ pub enum Message {
     SaveFontPicker,
     DiscardFontPicker,
     CloseFontPicker,
-    AddServerNameChanged(String),
-    AddServerAutoconnectToggled(bool),
-    AddServerHostChanged(String),
-    AddServerPortChanged(String),
-    AddServerTlsToggled(bool),
-    AddServerWebsocketToggled(bool),
-    AddServerSaslUserChanged(String),
-    AddServerSaslPassChanged(String),
-    AddServerNicknameChanged(String),
-    AddServerDelayChanged(String),
-    AddServerChannelsChanged(String),
-    AddServerPostCmdChanged(String),
-    AddServerFocusField(usize),
-    AddServerSelectExisting(String),
-    AddServerPanelSearchChanged(String),
-    AddServerSubmit,
-    AddServerCancel,
     ImgurClientIdChanged(String),
-    ToggleRecentsBar
-,
-    RightSubviewDragWindow
-,
-    RightSubviewMinimizeWindow
-,
-    RightSubviewMaximizeWindow
-,
-    RightSubviewToggleFullscreenWindow
-,
+    ToggleRecentsBar,
+    RightSubviewDragWindow,
+    RightSubviewMinimizeWindow,
+    RightSubviewMaximizeWindow,
+    RightSubviewToggleFullscreenWindow,
     WallpaperCycle,
     WallpaperOpenAction,
     WallpaperSelectImage,
@@ -2050,6 +2203,8 @@ pub enum Message {
     ToggleTypingShowEnabled,
     ToggleNicknameBadgesEnabled,
     ToggleServerMessagesEnabled,
+    ToggleDmToastEnabled,
+    ToggleHighlightToastEnabled,
     SetTilingMode(bool),
     ToggleFontSizeMenu,
     SetFontSize(u8),
@@ -2136,21 +2291,27 @@ impl Dashboard {
         mode: crate::buffer::right_panel::Mode,
     ) {
         if let Some((_, _, pane)) = self.panes.get_focused_mut() {
-            match &mut pane.buffer {
+            let panel = match &mut pane.buffer {
                 Buffer::Channel(ch) => {
-                    ch.right_panel.mode = mode;
                     ch.nicklist_pinned =
                         mode != crate::buffer::right_panel::Mode::Hidden;
+                    Some(&mut ch.right_panel)
                 }
                 Buffer::Query(q) => {
-                    q.right_panel.mode = mode;
                     q.right_panel_pinned =
                         mode != crate::buffer::right_panel::Mode::Hidden;
+                    Some(&mut q.right_panel)
                 }
-                Buffer::Server(srv) => {
-                    srv.right_panel.mode = mode;
-                }
-                _ => {}
+                Buffer::Server(srv) => Some(&mut srv.right_panel),
+                Buffer::Empty(e) => Some(&mut e.right_panel),
+                Buffer::Logs(l) => Some(&mut l.right_panel),
+                Buffer::ConfigEditor(c) => Some(&mut c.right_panel),
+                _ => None,
+            };
+            if let Some(panel) = panel {
+                panel.mode = mode;
+                panel.search.clear();
+                panel.search_focused = false;
             }
         }
     }
@@ -2195,14 +2356,12 @@ impl Dashboard {
             pending_focus_frames: 2,
             nicklist_auto_hide: matches!(
                 load_graphical_panel_mode(),
-                ZoneMode
-::Auto
+                ZoneMode::Auto
             ),
             auto_focused_initial_channel: false,
             buffer_history: VecDeque::new(),
             font_picker_families: None,
             font_picker_prev: None,
-            add_server_form: None,
             is_fullscreen: false,
             show_recents_bar: true,
             imgur_client_id_input: load_imgur_client_id(),
@@ -2226,8 +2385,7 @@ impl Dashboard {
             chat_border_line: load_chat_border_line(),
             buttons_auto_hide: matches!(
                 load_graphical_buttons_mode(),
-                ZoneMode
-::Auto
+                ZoneMode::Auto
             ),
             terminal_skin: terminal_skin_enabled(),
             graphical_topic_mode: load_graphical_topic_mode(),
@@ -2279,7 +2437,6 @@ impl Dashboard {
             ignored_draft_nicks: Vec::new(),
             ignored_selected_nick: None,
             url_preview_modal: None,
-            add_server_panel_search: String::new(),
             font_picker_search: String::new(),
             theme_picker_search: String::new(),
         };
@@ -2758,11 +2915,10 @@ impl Dashboard {
 
                 let (event_task, events) = match event {
                     sidebar::Event::OpenEmptyBuffer => {
-                                        self.add_server_form = None;
                         self.font_picker_families = None;
-                                        self.theme_picker_open = false;
-                                        self.ignored_users_open = false;
-                                        self.auto_focused_initial_channel = true;
+                        self.theme_picker_open = false;
+                        self.ignored_users_open = false;
+                        self.auto_focused_initial_channel = true;
                         let Focus { window, pane } = self.panes.focus;
                         if let Some(state) = self.panes.get_mut(window, pane) {
                             Dashboard::close_buffer(
@@ -2777,17 +2933,6 @@ impl Dashboard {
                             );
                         }
                         (Task::none(), None)
-                    }
-                    sidebar::Event::OpenAddServer => {
-                        if self.add_server_form.is_some() {
-                            self.add_server_form = None;
-                            (Task::none(), None)
-                        } else {
-                            let form = AddServerForm::default();
-                            let first_id = form.field_ids[0].clone();
-                            self.add_server_form = Some(form);
-                            (iced::widget::operation::focus(first_id), None)
-                        }
                     }
                     sidebar::Event::RemoveServer(srv) => {
                         let name = srv.name.to_string();
@@ -2811,7 +2956,7 @@ impl Dashboard {
                             || self.ignored_users_open
                         {
                             self.font_picker_families = None;
-                                                self.font_picker_prev = None;
+                            self.font_picker_prev = None;
                         } else {
                             let cur_fam = load_mode_font_family();
                             let cur_size =
@@ -3048,9 +3193,18 @@ impl Dashboard {
                         (Task::none(), None)
                     }
                     sidebar::Event::Connect(server) => {
-                        connect_server(server, controllers, servers);
-
-                        (Task::none(), None)
+                        connect_server(server.clone(), controllers, servers);
+                        self.side_menu.show_server_tabs.insert(server.clone());
+                        (
+                            self.open_buffer(
+                                buffer::Upstream::Server(server).into(),
+                                BufferAction::ReplacePane,
+                                clients,
+                                storage,
+                                config,
+                            ),
+                            None,
+                        )
                     }
                     sidebar::Event::DisableAutoconnect(server) => {
                         controllers.disable_autoconnect(&server);
@@ -3061,7 +3215,7 @@ impl Dashboard {
                         (Task::none(), Some(Event::Remove(server)))
                     }
                     sidebar::Event::Replace(buffer) => {
-                                        if !matches!(
+                        if !matches!(
                             buffer,
                             data::Buffer::Upstream(buffer::Upstream::Server(_))
                         ) && let Some(srv) =
@@ -3124,7 +3278,7 @@ impl Dashboard {
                         (Task::none(), None)
                     }
                     sidebar::Event::UploadFile => {
-                                        let key = self.imgur_client_id_input.trim().to_string();
+                        let key = self.imgur_client_id_input.trim().to_string();
                         let client_id = if key.is_empty() {
                             load_imgur_client_id()
                         } else {
@@ -3156,6 +3310,42 @@ impl Dashboard {
                         } else {
                             (Task::none(), None)
                         }
+                    }
+                    sidebar::Event::CloseFocusedBuffer => {
+                        let Focus { window, pane } = self.panes.focus;
+                        if let Some(upstream) = self
+                            .panes
+                            .get(window, pane)
+                            .and_then(|s| s.buffer.upstream().cloned())
+                        {
+                            self.leave_buffer(clients, storage, config, upstream)
+                        } else {
+                            (
+                                self.close_pane(
+                                    clients, storage, config, window, pane,
+                                ),
+                                None,
+                            )
+                        }
+                    }
+                    sidebar::Event::ToggleSystemNotifications => {
+                        let next_enabled = !(load_dm_toast_enabled()
+                            || load_highlight_toast_enabled());
+                        save_dm_toast_enabled(next_enabled);
+                        save_highlight_toast_enabled(next_enabled);
+                        (self.reload_config(), None)
+                    }
+                    sidebar::Event::OpenAddServer => {
+                        self.set_focused_right_panel_mode(
+                            crate::buffer::right_panel::Mode::AddServer,
+                        );
+                        (Task::none(), None)
+                    }
+                    sidebar::Event::ToggleInputNick => {
+                        self.graphical_nick_button =
+                            !self.graphical_nick_button;
+                        save_graphical_nick_button(self.graphical_nick_button);
+                        (Task::none(), None)
                     }
                 };
 
@@ -3293,7 +3483,7 @@ impl Dashboard {
                     }
                 }
                 self.font_picker_families = None;
-                        self.set_focused_right_panel_mode(
+                self.set_focused_right_panel_mode(
                     crate::buffer::right_panel::Mode::Config,
                 );
                 self.font_picker_search.clear();
@@ -3303,7 +3493,7 @@ impl Dashboard {
                 let current_fam = load_mode_font_family();
                 let _ = set_font_family_in_config(&current_fam);
                 self.font_picker_families = None;
-                        self.set_focused_right_panel_mode(
+                self.set_focused_right_panel_mode(
                     crate::buffer::right_panel::Mode::Config,
                 );
                 self.font_picker_prev = None;
@@ -4003,8 +4193,46 @@ impl Dashboard {
                     }
                 }
 
+                let restore_scroll_task = self
+                    .panes
+                    .get_focused()
+                    .and_then(|(_, _, p)| match &p.buffer {
+                        Buffer::Channel(ch)
+                            if ch.right_panel.mode
+                                == crate::buffer::right_panel::Mode::Config =>
+                        {
+                            Some(ch.right_panel.config_scroll_offset)
+                        }
+                        Buffer::Query(q)
+                            if q.right_panel.mode
+                                == crate::buffer::right_panel::Mode::Config =>
+                        {
+                            Some(q.right_panel.config_scroll_offset)
+                        }
+                        Buffer::Server(s)
+                            if s.right_panel.mode
+                                == crate::buffer::right_panel::Mode::Config =>
+                        {
+                            Some(s.right_panel.config_scroll_offset)
+                        }
+                        Buffer::Empty(e)
+                            if e.right_panel.mode
+                                == crate::buffer::right_panel::Mode::Config =>
+                        {
+                            Some(e.right_panel.config_scroll_offset)
+                        }
+                        _ => None,
+                    })
+                    .map_or_else(Task::none, |offset| {
+                        iced::widget::operation::scroll_to(
+                            iced::widget::Id::new("right_panel_config_scroll"),
+                            offset,
+                            iced::widget::operation::Animation::default(),
+                        )
+                    });
+
                 return (
-                    Task::none(),
+                    restore_scroll_task,
                     Some(Event::ConfigReloaded(config_result)),
                 );
             }
@@ -4209,118 +4437,10 @@ impl Dashboard {
                     Some(model::Event::GoToMessage(_)) | None => (),
                 }
             }
-            Message::AddServerNameChanged(v) => {
-                if let Some(form) = &mut self.add_server_form {
-                    form.name = v;
-                }
-            }
-            Message::AddServerAutoconnectToggled(v) => {
-                if let Some(form) = &mut self.add_server_form {
-                    form.autoconnect = v;
-                }
-            }
-            Message::AddServerHostChanged(v) => {
-                if let Some(form) = &mut self.add_server_form {
-                    form.server = v;
-                }
-            }
-            Message::AddServerPortChanged(v) => {
-                if let Some(form) = &mut self.add_server_form {
-                    form.port = v;
-                }
-            }
-            Message::AddServerTlsToggled(v) => {
-                if let Some(form) = &mut self.add_server_form {
-                    form.use_tls = v;
-                }
-            }
-            Message::AddServerWebsocketToggled(v) => {
-                if let Some(form) = &mut self.add_server_form {
-                    form.websocket = v;
-                }
-            }
-            Message::AddServerSaslUserChanged(v) => {
-                if let Some(form) = &mut self.add_server_form {
-                    form.sasl_user = v;
-                }
-            }
-            Message::AddServerSaslPassChanged(v) => {
-                if let Some(form) = &mut self.add_server_form {
-                    form.sasl_pass = v;
-                }
-            }
-            Message::AddServerNicknameChanged(v) => {
-                if let Some(form) = &mut self.add_server_form {
-                    form.nickname = v;
-                }
-            }
-            Message::AddServerDelayChanged(v) => {
-                if let Some(form) = &mut self.add_server_form {
-                    form.delay = v;
-                }
-            }
-            Message::AddServerChannelsChanged(v) => {
-                if let Some(form) = &mut self.add_server_form {
-                    form.channels = v;
-                }
-            }
-            Message::AddServerPostCmdChanged(v) => {
-                if let Some(form) = &mut self.add_server_form {
-                    form.post_command = v;
-                }
-            }
-            Message::AddServerFocusField(idx) => {
-                if let Some(form) = &mut self.add_server_form {
-                    form.focused_field = idx % 12;
-                    return (add_server_focus_task(form), None);
-                }
-            }
-            Message::AddServerPanelSearchChanged(q) => {
-                self.add_server_panel_search = q;
-                return (Task::none(), None);
-            }
-            Message::AddServerSelectExisting(srv_name) => {
-                if let Some(loaded_form) =
-                    load_server_form_from_config(&srv_name)
-                {
-                    let first_id = loaded_form.field_ids[0].clone();
-                    self.add_server_form = Some(loaded_form);
-                    return (iced::widget::operation::focus(first_id), None);
-                }
-                return (Task::none(), None);
-            }
-            Message::AddServerCancel => {
-                self.add_server_form = None;
-                self.add_server_panel_search.clear();
-                return (self.refocus_pane(), None);
-            }
-            Message::AddServerSubmit => {
-                if let Some(form) = self.add_server_form.take() {
-                    self.add_server_panel_search.clear();
-                    if let Some(orig) = &form.editing_original_name {
-                        let _ = remove_server_from_config(orig);
-                    }
-                    if let Err(err) = append_server_to_config(&form) {
-                        log::error!(
-                            "Failed to append server to config.toml: {err}"
-                        );
-                    } else {
-                        return (
-                            Task::batch([
-                                self.reload_config(),
-                                self.refocus_pane(),
-                            ]),
-                            None,
-                        );
-                    }
-                }
-                return (self.refocus_pane(), None);
-            }
             Message::ImgurClientIdChanged(val) => {
                 self.imgur_client_id_input = val;
             }
-            Message::ToggleRecentsBar
- => {
+            Message::ToggleRecentsBar => {
                 self.show_recents_bar = !self.show_recents_bar;
                 for (_, _, pane) in self.panes.iter_mut() {
                     if let Buffer::Channel(ch) = &mut pane.buffer {
@@ -4331,7 +4451,7 @@ impl Dashboard {
             Message::WallpaperCycle => {
                 self.wallpaper_tab = self.wallpaper_tab.next();
                 self.wallpaper_color_panel_open = false;
-                        self.set_focused_right_panel_mode(
+                self.set_focused_right_panel_mode(
                     crate::buffer::right_panel::Mode::Config,
                 );
                 match self.wallpaper_tab {
@@ -4456,7 +4576,7 @@ impl Dashboard {
                     }
                 }
                 self.wallpaper_color_panel_open = false;
-                        self.set_focused_right_panel_mode(
+                self.set_focused_right_panel_mode(
                     crate::buffer::right_panel::Mode::Config,
                 );
                 return (self.reload_config(), None);
@@ -4472,7 +4592,7 @@ impl Dashboard {
                     _ => false,
                 };
                 self.wallpaper_color_panel_open = false;
-                        self.set_focused_right_panel_mode(
+                self.set_focused_right_panel_mode(
                     crate::buffer::right_panel::Mode::Config,
                 );
                 return (self.reload_config(), None);
@@ -4581,8 +4701,7 @@ impl Dashboard {
                 self.graphical_topic_mode = self.graphical_topic_mode.next();
                 save_graphical_topic_mode(self.graphical_topic_mode);
                 let enabled =
-                    !matches!(self.graphical_topic_mode, ZoneMode
-::Off);
+                    !matches!(self.graphical_topic_mode, ZoneMode::Off);
                 let show_muted = self.buffer_settings.show_muted;
                 self.buffer_settings = dashboard::BufferSettings::default();
                 self.buffer_settings.show_muted = show_muted;
@@ -4598,20 +4717,16 @@ impl Dashboard {
             Message::CycleGraphicalPanelMode => {
                 let mut side = load_panel_side();
                 self.graphical_panel_mode = match self.graphical_panel_mode {
-                    ZoneMode
-::On => ZoneMode
-::Auto,
+                    ZoneMode::On => ZoneMode::Auto,
                     _ => {
                         side = side.next();
                         save_panel_side(side);
-                        ZoneMode
-::On
+                        ZoneMode::On
                     }
                 };
                 save_graphical_panel_mode(self.graphical_panel_mode);
                 self.nicklist_auto_hide =
-                    matches!(self.graphical_panel_mode, ZoneMode
-::Auto);
+                    matches!(self.graphical_panel_mode, ZoneMode::Auto);
                 for (_, _, pane) in self.panes.iter_mut() {
                     match &mut pane.buffer {
                         Buffer::Channel(channel) => {
@@ -4629,32 +4744,24 @@ impl Dashboard {
                 let mut side = load_buttons_side();
                 self.graphical_buttons_mode = match self.title_bar_mode {
                     TitleBarMode::On => {
-                        if self.graphical_buttons_mode == ZoneMode
-::Off
-                        {
+                        if self.graphical_buttons_mode == ZoneMode::Off {
                             side = side.next();
                             save_buttons_side(side);
                         }
                         self.graphical_buttons_mode.next()
                     }
                     TitleBarMode::Off => match self.graphical_buttons_mode {
-                        ZoneMode
-::On => ZoneMode
-::Auto,
+                        ZoneMode::On => ZoneMode::Auto,
                         _ => {
                             side = side.next();
                             save_buttons_side(side);
-                            ZoneMode
-::On
+                            ZoneMode::On
                         }
                     },
                 };
                 save_graphical_buttons_mode(self.graphical_buttons_mode);
-                self.buttons_auto_hide = matches!(
-                    self.graphical_buttons_mode,
-                    ZoneMode
-::Auto
-                );
+                self.buttons_auto_hide =
+                    matches!(self.graphical_buttons_mode, ZoneMode::Auto);
                 save_buttons_auto_hide(self.buttons_auto_hide);
                 return (Task::none(), None);
             }
@@ -4687,10 +4794,8 @@ impl Dashboard {
                 self.title_bar_mode = self.title_bar_mode.next();
                 save_title_bar_mode(self.title_bar_mode);
                 if self.title_bar_mode == TitleBarMode::Off {
-                    if self.graphical_buttons_mode == ZoneMode
-::Off {
-                        self.graphical_buttons_mode = ZoneMode
-::Auto;
+                    if self.graphical_buttons_mode == ZoneMode::Off {
+                        self.graphical_buttons_mode = ZoneMode::Auto;
                         save_graphical_buttons_mode(
                             self.graphical_buttons_mode,
                         );
@@ -4726,11 +4831,8 @@ impl Dashboard {
                     WallpaperMode::Color(_, chat_only) => *chat_only,
                     _ => false,
                 };
-                self.buttons_auto_hide = matches!(
-                    load_graphical_buttons_mode(),
-                    ZoneMode
-::Auto
-                );
+                self.buttons_auto_hide =
+                    matches!(load_graphical_buttons_mode(), ZoneMode::Auto);
                 self.title_bar_mode = load_title_bar_mode();
                 self.custom_theme_bg_input = load_custom_theme_hexes().0;
                 self.custom_theme_bubble_input = load_custom_theme_hexes().1;
@@ -4759,7 +4861,7 @@ impl Dashboard {
             }
             Message::CloseThemePicker => {
                 self.theme_picker_open = false;
-                        self.set_focused_right_panel_mode(
+                self.set_focused_right_panel_mode(
                     crate::buffer::right_panel::Mode::Config,
                 );
                 self.theme_picker_search.clear();
@@ -4793,7 +4895,7 @@ impl Dashboard {
                     &self.custom_action_color_input,
                 );
                 self.theme_picker_open = false;
-                        self.set_focused_right_panel_mode(
+                self.set_focused_right_panel_mode(
                     crate::buffer::right_panel::Mode::Config,
                 );
                 self.theme_picker_search.clear();
@@ -4815,7 +4917,7 @@ impl Dashboard {
                 self.custom_self_msg_color_input = load_custom_chat_colors().1;
                 self.custom_action_color_input = load_custom_chat_colors().2;
                 self.theme_picker_open = false;
-                        self.set_focused_right_panel_mode(
+                self.set_focused_right_panel_mode(
                     crate::buffer::right_panel::Mode::Config,
                 );
                 self.theme_picker_search.clear();
@@ -5043,6 +5145,14 @@ impl Dashboard {
                 let next_mode = load_notificaciones_mode().next();
                 save_notificaciones_mode(next_mode);
                 let _ = set_server_messages_enabled_in_config(true);
+                return (self.reload_config(), None);
+            }
+            Message::ToggleDmToastEnabled => {
+                save_dm_toast_enabled(!load_dm_toast_enabled());
+                return (self.reload_config(), None);
+            }
+            Message::ToggleHighlightToastEnabled => {
+                save_highlight_toast_enabled(!load_highlight_toast_enabled());
                 return (self.reload_config(), None);
             }
 
@@ -5525,7 +5635,7 @@ impl Dashboard {
             }
             Message::CloseIgnoredUsers | Message::DiscardIgnoredUsers => {
                 self.ignored_users_open = false;
-                        self.set_focused_right_panel_mode(
+                self.set_focused_right_panel_mode(
                     crate::buffer::right_panel::Mode::Config,
                 );
                 self.ignored_search_query.clear();
@@ -5566,7 +5676,7 @@ impl Dashboard {
                     }
                 }
                 self.ignored_users_open = false;
-                        self.set_focused_right_panel_mode(
+                self.set_focused_right_panel_mode(
                     crate::buffer::right_panel::Mode::Config,
                 );
                 self.ignored_search_query.clear();
@@ -5614,19 +5724,16 @@ impl Dashboard {
                 self.font_picker_search = q;
                 return (Task::none(), None);
             }
-            Message::RightSubviewDragWindow
- => {
+            Message::RightSubviewDragWindow => {
                 return (iced::window::drag(self.main_window()), None);
             }
-            Message::RightSubviewMinimizeWindow
- => {
+            Message::RightSubviewMinimizeWindow => {
                 return (
                     iced::window::minimize(self.main_window(), true),
                     None,
                 );
             }
-            Message::RightSubviewMaximizeWindow
- => {
+            Message::RightSubviewMaximizeWindow => {
                 if self.is_fullscreen {
                     self.is_fullscreen = false;
                     return (
@@ -5639,8 +5746,7 @@ impl Dashboard {
                     None,
                 );
             }
-            Message::RightSubviewToggleFullscreenWindow
- => {
+            Message::RightSubviewToggleFullscreenWindow => {
                 self.is_fullscreen = !self.is_fullscreen;
                 return (
                     window::toggle_fullscreen(),
@@ -5776,25 +5882,7 @@ impl Dashboard {
             .spacing(config.pane.gap.inner)
             .into();
 
-        let outer_gap = 0.0;
-        let pane_padding = if self.side_menu.hidden {
-            padding::all(outer_gap)
-        } else {
-            match config.sidebar.position {
-                data::config::sidebar::Position::Left => {
-                    padding::all(outer_gap).left(config.pane.gap.inner)
-                }
-                data::config::sidebar::Position::Top => {
-                    padding::all(outer_gap).top(config.pane.gap.inner)
-                }
-                data::config::sidebar::Position::Right => {
-                    padding::all(outer_gap).right(config.pane.gap.inner)
-                }
-                data::config::sidebar::Position::Bottom => {
-                    padding::all(outer_gap).bottom(config.pane.gap.inner)
-                }
-            }
-        };
+        let pane_padding = padding::all(0.0);
 
         let pane_grid =
             container(pane_grid.map(move |message| {
@@ -5885,10 +5973,10 @@ impl Dashboard {
                 .width
                 .unwrap_or(228.0)
                 .max(228.0);
+            let sub_width = Length::Fixed(pw + 8.0);
             let sub_col =
-                container(self.view_right_subview
-(clients, config, theme))
-                    .width(Length::Fixed(pw + 8.0))
+                container(self.view_right_subview(clients, config, theme))
+                    .width(sub_width)
                     .height(Length::Fill)
                     .style(|t: &Theme| {
                         let r =
@@ -7008,10 +7096,7 @@ impl Dashboard {
                 let msg = match ps {
                     PS::ToggleMode => Message::ToggleTerminalSkin,
                     PS::ToggleLineSkin => Message::ToggleGraphicalLineSkin,
-                    PS::ToggleRecentChannels => {
-                        Message::ToggleRecentsBar
-
-                    }
+                    PS::ToggleRecentChannels => Message::ToggleRecentsBar,
                     PS::ToggleLayoutTiling => {
                         Message::SetTilingMode(!matches!(
                             config.actions.sidebar.buffer,
@@ -7038,7 +7123,7 @@ impl Dashboard {
                         self.set_focused_right_panel_mode(
                             crate::buffer::right_panel::Mode::Hidden,
                         );
-                                        Message::OpenThemePicker
+                        Message::OpenThemePicker
                     }
                     PS::CycleWallpaper => {
                         let is_on =
@@ -7080,14 +7165,14 @@ impl Dashboard {
                         self.set_focused_right_panel_mode(
                             crate::buffer::right_panel::Mode::Hidden,
                         );
-                                        Message::Sidebar(sidebar::Message::OpenFontPicker)
+                        Message::Sidebar(sidebar::Message::OpenFontPicker)
                     }
                     PS::OpenIgnored => {
                         self.close_all_right_subviews();
                         self.set_focused_right_panel_mode(
                             crate::buffer::right_panel::Mode::Hidden,
                         );
-                                        Message::OpenIgnoredUsers
+                        Message::OpenIgnoredUsers
                     }
                     PS::TogglePreviews => Message::TogglePreviewEnabled,
                     PS::ToggleTyping => Message::ToggleTypingShowEnabled,
@@ -7096,6 +7181,10 @@ impl Dashboard {
                     PS::ToggleTranslate => Message::ToggleTranslateFeature,
                     PS::ToggleServerMessages => {
                         Message::ToggleServerMessagesEnabled
+                    }
+                    PS::ToggleDmToast => Message::ToggleDmToastEnabled,
+                    PS::ToggleHighlightToast => {
+                        Message::ToggleHighlightToastEnabled
                     }
                     PS::ToggleBubbleStyle => {
                         Message::Sidebar(sidebar::Message::CycleMessageStyle)
@@ -7128,12 +7217,41 @@ impl Dashboard {
                     PS::CycleTitleBar => Message::CycleTitleBarMode,
                     PS::CycleEmojis => Message::CycleGraphicalEmojisMode,
                     PS::CycleSend => Message::CycleSendButtonMode,
+                    PS::ToggleSidebarVisibility => {
+                        let next_hidden = !self.side_menu.hidden;
+                        self.side_menu.hidden = next_hidden;
+                        if !next_hidden {
+                            self.side_menu.has_unread_pm = false;
+                        }
+                        self.last_changed = Some(Instant::now());
+                        let _ = set_sidebar_hidden_in_config(next_hidden);
+                        return (self.reload_config(), None);
+                    }
+                    PS::CycleSidebarOnlyPosition => {
+                        let next_pos = match config.sidebar.position {
+                            data::config::sidebar::Position::Left => "bottom",
+                            data::config::sidebar::Position::Bottom => "right",
+                            _ => "left",
+                        };
+                        if let Err(err) =
+                            set_sidebar_position_in_config(next_pos)
+                        {
+                            log::error!(
+                                "Failed to update sidebar position in config.toml: {err}"
+                            );
+                            return (Task::none(), None);
+                        }
+                        return (self.reload_config(), None);
+                    }
                     PS::ToggleAppLang => {
                         toggle_app_lang();
                         return (Task::none(), None);
                     }
                     PS::OpenAddServers => {
-                        Message::Sidebar(sidebar::Message::OpenAddServer)
+                        self.set_focused_right_panel_mode(
+                            crate::buffer::right_panel::Mode::AddServer,
+                        );
+                        return (Task::none(), None);
                     }
                     PS::OpenUserManual => {
                         Message::Sidebar(sidebar::Message::OpenEmptyBuffer)
@@ -7142,7 +7260,7 @@ impl Dashboard {
                 return (Task::batch([logs_exit_task, Task::done(msg)]), None);
             }
             buffer::Event::Close => {
-                        return (self.refocus_pane(), None);
+                return (self.refocus_pane(), None);
             }
             buffer::Event::SaveAndReloadConfig => {
                 return (self.save_config_editor_or_reload_config(), None);
@@ -7233,13 +7351,16 @@ impl Dashboard {
             buffer::Event::OpenServerStatus(server) => {
                 self.side_menu.show_server_tabs.insert(server.clone());
                 return (
-                    self.open_buffer(
-                        buffer::Upstream::Server(server).into(),
-                        BufferAction::ReplacePane,
-                        clients,
-                        storage,
-                        config,
-                    ),
+                    Task::batch([
+                        self.open_buffer(
+                            buffer::Upstream::Server(server).into(),
+                            BufferAction::ReplacePane,
+                            clients,
+                            storage,
+                            config,
+                        ),
+                        self.reload_config(),
+                    ]),
                     None,
                 );
             }
@@ -7588,7 +7709,6 @@ impl Dashboard {
                         && !self.ignored_users_open
                         && self.command_bar.is_none()
                         && self.font_picker_families.is_none()
-                        && self.add_server_form.is_none()
                         && self.theme_editor.is_none()
                         && !state.buffer.in_focus_mode()
                         && !state.buffer.in_focus_menu()
@@ -7610,67 +7730,6 @@ impl Dashboard {
             }
             Key(key_bind, repeat) => {
                 use data::shortcut::FocusCommand;
-
-                if let Some(form) = &mut self.add_server_form {
-                    use data::shortcut::KeyBind;
-                    use iced::keyboard::{Key, Modifiers, key::Named};
-
-                    let is_next = key_bind
-                        == KeyBind::from((
-                            Key::Named(Named::Tab),
-                            Modifiers::empty(),
-                        ))
-                        || key_bind
-                            == KeyBind::from((
-                                Key::Named(Named::ArrowDown),
-                                Modifiers::empty(),
-                            ));
-                    let is_prev = key_bind
-                        == KeyBind::from((
-                            Key::Named(Named::Tab),
-                            Modifiers::SHIFT,
-                        ))
-                        || key_bind
-                            == KeyBind::from((
-                                Key::Named(Named::ArrowUp),
-                                Modifiers::empty(),
-                            ));
-                    let is_space = key_bind
-                        == KeyBind::from((
-                            Key::Named(Named::Space),
-                            Modifiers::empty(),
-                        ));
-
-                    if is_next || is_prev {
-                        let len = 12;
-                        let cur = form.focused_field % len;
-                        let next = if is_prev {
-                            (cur + len - 1) % len
-                        } else {
-                            (cur + 1) % len
-                        };
-                        form.focused_field = next;
-                        return add_server_focus_task(form);
-                    }
-
-                    if is_space {
-                        match form.focused_field {
-                            5 => {
-                                form.autoconnect = !form.autoconnect;
-                                return Task::none();
-                            }
-                            6 => {
-                                form.use_tls = !form.use_tls;
-                                return Task::none();
-                            }
-                            7 => {
-                                form.websocket = !form.websocket;
-                                return Task::none();
-                            }
-                            _ => {}
-                        }
-                    }
-                }
 
                 let Some((window, pane, state)) = self.get_focused() else {
                     return Task::none();
@@ -7769,7 +7828,6 @@ impl Dashboard {
                         && !self.ignored_users_open
                         && self.command_bar.is_none()
                         && self.font_picker_families.is_none()
-                        && self.add_server_form.is_none()
                         && self.theme_editor.is_none()
                     {
                         return Task::done(Message::Pane(
@@ -7966,8 +8024,18 @@ impl Dashboard {
             },
             command_bar::Command::Server(server) => match server {
                 command_bar::Server::Connect(server) => {
-                    connect_server(server, controllers, servers);
-                    (Task::none(), None)
+                    connect_server(server.clone(), controllers, servers);
+                    self.side_menu.show_server_tabs.insert(server.clone());
+                    (
+                        self.open_buffer(
+                            buffer::Upstream::Server(server).into(),
+                            BufferAction::ReplacePane,
+                            clients,
+                            storage,
+                            config,
+                        ),
+                        None,
+                    )
                 }
                 command_bar::Server::Disconnect(server) => (
                     Task::none(),
@@ -8274,11 +8342,7 @@ impl Dashboard {
                                 q.right_panel = panel;
                             }
                             Buffer::Server(s) => {
-                                if panel.mode
-                                    == crate::buffer::right_panel::Mode::NickList
-                                {
-                                    panel.mode = crate::buffer::right_panel::Mode::BuffersList;
-                                }
+                                panel.mode = crate::buffer::right_panel::Mode::BuffersList;
                                 s.right_panel = panel;
                             }
                             _ => {}
@@ -8720,10 +8784,29 @@ impl Dashboard {
         if self.ignored_users_open
             || self.command_bar.is_some()
             || self.font_picker_families.is_some()
-            || self.add_server_form.is_some()
             || self.theme_editor.is_some()
             || self.panes.get_focused().is_some_and(|(_, _, p)| {
-                p.modal.is_some()
+                let add_server_open = match &p.buffer {
+                    Buffer::Channel(ch) => {
+                        ch.right_panel.mode
+                            == crate::buffer::right_panel::Mode::AddServer
+                    }
+                    Buffer::Query(q) => {
+                        q.right_panel.mode
+                            == crate::buffer::right_panel::Mode::AddServer
+                    }
+                    Buffer::Server(s) => {
+                        s.right_panel.mode
+                            == crate::buffer::right_panel::Mode::AddServer
+                    }
+                    Buffer::Empty(e) => {
+                        e.right_panel.mode
+                            == crate::buffer::right_panel::Mode::AddServer
+                    }
+                    _ => false,
+                };
+                add_server_open
+                    || p.modal.is_some()
                     || p.buffer.has_selected_nick()
                     || p.buffer.is_nicklist_search_focused()
                     || p.buffer.is_emoji_picker_open()
@@ -9134,7 +9217,6 @@ impl Dashboard {
         }
         let overlay_open = self.command_bar.is_some()
             || self.font_picker_families.is_some()
-            || self.add_server_form.is_some()
             || self.theme_editor.is_some()
             || self.theme_picker_open
             || self.ignored_users_open
@@ -9406,14 +9488,12 @@ impl Dashboard {
             pending_focus_frames: 2,
             nicklist_auto_hide: matches!(
                 load_graphical_panel_mode(),
-                ZoneMode
-::Auto
+                ZoneMode::Auto
             ),
             auto_focused_initial_channel: false,
             buffer_history: VecDeque::new(),
             font_picker_families: None,
             font_picker_prev: None,
-            add_server_form: None,
             is_fullscreen: false,
             show_recents_bar: true,
             imgur_client_id_input: load_imgur_client_id(),
@@ -9437,8 +9517,7 @@ impl Dashboard {
             chat_border_line: load_chat_border_line(),
             buttons_auto_hide: matches!(
                 load_graphical_buttons_mode(),
-                ZoneMode
-::Auto
+                ZoneMode::Auto
             ),
             terminal_skin: terminal_skin_enabled(),
             graphical_topic_mode: load_graphical_topic_mode(),
@@ -9490,7 +9569,6 @@ impl Dashboard {
             ignored_draft_nicks: Vec::new(),
             ignored_selected_nick: None,
             url_preview_modal: None,
-            add_server_panel_search: String::new(),
             font_picker_search: String::new(),
             theme_picker_search: String::new(),
         };
@@ -9537,7 +9615,6 @@ impl Dashboard {
     }
 
     pub fn handle_file_drop(&mut self, path: PathBuf) -> Task<Message> {
-
         let Focus { window, pane } = self.panes.focus;
 
         let Some(pane_state) = self.panes.get(window, pane) else {
@@ -9732,6 +9809,23 @@ impl Dashboard {
         last_changed
             .is_some()
             .then_some(Task::perform(dashboard.save(), Message::DashboardSaved))
+    }
+
+    pub fn open_server_status(
+        &mut self,
+        server: Server,
+        clients: &mut client::Map,
+        storage: &mut storage::Manager,
+        config: &Config,
+    ) -> Task<Message> {
+        self.side_menu.show_server_tabs.insert(server.clone());
+        self.open_buffer(
+            buffer::Upstream::Server(server).into(),
+            BufferAction::ReplacePane,
+            clients,
+            storage,
+            config,
+        )
     }
 
     pub fn open_target(
@@ -11282,24 +11376,17 @@ fn filter_unique_regular_families(families: Vec<String>) -> Vec<String> {
 }
 
 impl Dashboard {
-    fn view_right_subview
-<'a>(
+    fn view_right_subview<'a>(
         &'a self,
         _clients: &'a client::Map,
         config: &'a Config,
         _theme: &'a Theme,
     ) -> Element<'a, Message> {
         #[derive(Debug, Clone)]
-        enum RightSubviewMsg
- {
+        enum RightSubviewMsg {
             SelectFont(String),
             FontPickerSave,
             FontPickerDiscard,
-            CloseSubView,
-            AddServerMsg(AddServerMsg),
-            AddServerTab(usize),
-            AddServerSelectServer(String),
-            AddServerPanelSearch(String),
             DragWindow,
             MinimizeWindow,
             MaximizeWindow,
@@ -11437,10 +11524,8 @@ impl Dashboard {
         };
 
         let circle_btn = |glyph: &'static str,
-                          action: RightSubviewMsg
-|
-         -> Element<'a, RightSubviewMsg
-> {
+                          action: RightSubviewMsg|
+         -> Element<'a, RightSubviewMsg> {
             iced::widget::button(
                 container(
                     text(glyph)
@@ -11489,33 +11574,26 @@ impl Dashboard {
                 .width(Length::Fill)
                 .height(Length::Fixed(26.0)),
         )
-        .on_press(RightSubviewMsg
-::DragWindow);
+        .on_press(RightSubviewMsg::DragWindow);
 
         let max_btn = iced::widget::mouse_area(circle_btn(
             "□",
-            RightSubviewMsg
-::MaximizeWindow,
+            RightSubviewMsg::MaximizeWindow,
         ))
-        .on_right_press(RightSubviewMsg
-::ToggleFullscreenWindow);
+        .on_right_press(RightSubviewMsg::ToggleFullscreenWindow);
 
         let buttons_side = load_buttons_side();
         let header_row = match buttons_side {
             ButtonsSide::Right => row![
                 drag_area,
-                circle_btn("─", RightSubviewMsg
-::MinimizeWindow),
+                circle_btn("─", RightSubviewMsg::MinimizeWindow),
                 max_btn,
-                circle_btn("✕", RightSubviewMsg
-::CloseWindow),
+                circle_btn("✕", RightSubviewMsg::CloseWindow),
             ],
             ButtonsSide::Left => row![
-                circle_btn("✕", RightSubviewMsg
-::CloseWindow),
+                circle_btn("✕", RightSubviewMsg::CloseWindow),
                 max_btn,
-                circle_btn("─", RightSubviewMsg
-::MinimizeWindow),
+                circle_btn("─", RightSubviewMsg::MinimizeWindow),
                 drag_area,
             ],
         }
@@ -11528,12 +11606,9 @@ impl Dashboard {
             .padding(5)
             .style(qs_box_style);
 
-        let qs_buttons_off =
-            self.graphical_buttons_mode == ZoneMode
-::Off;
+        let qs_buttons_off = self.graphical_buttons_mode == ZoneMode::Off;
 
-        let top_bar: Element<'a, RightSubviewMsg
-> = if qs_buttons_off {
+        let top_bar: Element<'a, RightSubviewMsg> = if qs_buttons_off {
             iced::widget::Space::new().width(0).height(0).into()
         } else {
             let h_align = match buttons_side {
@@ -11546,471 +11621,11 @@ impl Dashboard {
                     .padding(padding::top(8).right(8).left(8).bottom(0))
                     .align_x(h_align),
             )
-            .on_press(RightSubviewMsg
-::DragWindow)
+            .on_press(RightSubviewMsg::DragWindow)
             .into()
         };
 
-        let body: Element<'a, RightSubviewMsg
-> = if let Some(form) =
-            self.add_server_form.as_ref()
-        {
-            let field_bubble = |row_idx: usize,
-                                text_idx: usize,
-                                label: &'static str,
-                                value: &'a str,
-                                placeholder: &'static str,
-                                on_change: fn(String) -> AddServerMsg|
-             -> Element<'a, RightSubviewMsg
-> {
-                let field_id = form.field_ids[text_idx].clone();
-
-                let input_widget: Element<'a, RightSubviewMsg
-> =
-                    text_input(placeholder, value)
-                        .id(field_id)
-                        .on_input(move |v| {
-                            RightSubviewMsg
-::AddServerMsg(on_change(v))
-                        })
-                        .size(font_size)
-                        .font(font::PRIMARY.clone().into())
-                        .align_x(iced::alignment::Horizontal::Right)
-                        .padding([4, 8])
-                        .width(Length::Fixed(340.0))
-                        .style(move |theme: &Theme, status| {
-                            let mut st =
-                                theme::text_input::primary(theme, status);
-                            st.background = iced::Color::TRANSPARENT.into();
-                            st.border = iced::Border {
-                                radius: 6.0.into(),
-                                width: 1.5,
-                                color: if matches!(
-                                    status,
-                                    text_input::Status::Focused { .. }
-                                ) {
-                                    yellow
-                                } else {
-                                    theme.styles().general.background
-                                },
-                            };
-                            st
-                        })
-                        .into();
-
-                let tabbed_input = crate::widget::decorate(input_widget)
-                    .update(
-                    move |_: &mut (),
-                          inner: &mut Element<'a, RightSubviewMsg
->,
-                          tree: &mut iced::advanced::widget::Tree,
-                          event: &iced::Event,
-                          layout: iced::advanced::Layout,
-                          cursor: iced::mouse::Cursor,
-                          renderer: &crate::widget::Renderer,
-                          shell: &mut iced::advanced::Shell<
-                        '_,
-                        RightSubviewMsg
-,
-                    >,
-                          viewport: &iced::Rectangle| {
-                        if let iced::Event::Mouse(
-                            iced::mouse::Event::ButtonPressed {
-                                button: iced::mouse::Button::Left,
-                                ..
-                            },
-                        ) = event
-                            && cursor.is_over(layout.bounds())
-                        {
-                            shell.publish(RightSubviewMsg
-::AddServerTab(
-                                row_idx,
-                            ));
-                        }
-
-                        inner.as_widget_mut().update(
-                            tree, event, layout, cursor, renderer, shell,
-                            viewport,
-                        );
-                    },
-                );
-
-                container(
-                    row![
-                        text(label)
-                            .size(font_size)
-                            .font(qs_font)
-                            .style(theme::text::primary),
-                        iced::widget::Space::new().width(Length::Fill),
-                        tabbed_input,
-                    ]
-                    .align_y(iced::Alignment::Center),
-                )
-                .width(Length::Fill)
-                .padding(padding::vertical(10).horizontal(14))
-                .style(qs_box_style)
-                .into()
-            };
-
-            let toggle_bubble = |row_idx: usize,
-                                 label: &'static str,
-                                 active: bool,
-                                 msg: AddServerMsg|
-             -> Element<'a, RightSubviewMsg
-> {
-                let is_selected = form.focused_field == row_idx;
-
-                iced::widget::button(
-                    row![
-                        text(label)
-                            .size(font_size)
-                            .font(qs_font)
-                            .style(theme::text::primary),
-                        iced::widget::Space::new().width(Length::Fill),
-                        text(if active { "On" } else { "Off" })
-                            .size(font_size)
-                            .font(qs_font)
-                            .style(theme::text::secondary),
-                    ]
-                    .width(Length::Fill)
-                    .align_y(iced::Alignment::Center),
-                )
-                .width(Length::Fill)
-                .padding(padding::vertical(10).horizontal(14))
-                .style(move |theme: &Theme, status| {
-                    qs_btn_style(theme, status, is_selected)
-                })
-                .on_press(RightSubviewMsg
-::AddServerMsg(msg))
-                .into()
-            };
-
-            let server_items: Vec<Element<'a, RightSubviewMsg
->> = vec![
-                field_bubble(0, 0, "Name", &form.name, "", AddServerMsg::Name),
-                field_bubble(
-                    1,
-                    1,
-                    "Address",
-                    &form.server,
-                    "",
-                    AddServerMsg::Server,
-                ),
-                field_bubble(2, 2, "Port", &form.port, "", AddServerMsg::Port),
-                field_bubble(
-                    3,
-                    3,
-                    "Nickname",
-                    &form.nickname,
-                    "",
-                    AddServerMsg::Nickname,
-                ),
-                field_bubble(
-                    4,
-                    4,
-                    "Channels",
-                    &form.channels,
-                    "",
-                    AddServerMsg::Channels,
-                ),
-                toggle_bubble(
-                    5,
-                    "Autoconnect",
-                    form.autoconnect,
-                    AddServerMsg::ToggleAutoconnect,
-                ),
-                toggle_bubble(6, "TLS", form.use_tls, AddServerMsg::ToggleTls),
-                toggle_bubble(
-                    7,
-                    "WebSocket",
-                    form.websocket,
-                    AddServerMsg::ToggleWebsocket,
-                ),
-                field_bubble(
-                    8,
-                    5,
-                    "Delay (s)",
-                    &form.delay,
-                    "0",
-                    AddServerMsg::Delay,
-                ),
-                field_bubble(
-                    9,
-                    6,
-                    "SASL User",
-                    &form.sasl_user,
-                    "",
-                    AddServerMsg::SaslUser,
-                ),
-                field_bubble(
-                    10,
-                    7,
-                    "SASL Password",
-                    &form.sasl_pass,
-                    "",
-                    AddServerMsg::SaslPass,
-                ),
-                field_bubble(
-                    11,
-                    8,
-                    "Post-command",
-                    &form.post_command,
-                    "",
-                    AddServerMsg::PostCommand,
-                ),
-            ];
-
-            let server_scroll_content = container(
-                Column::with_children(server_items)
-                    .spacing(8)
-                    .width(Length::Fill),
-            )
-            .width(Length::Fill)
-            .align_x(iced::Alignment::Start);
-
-            let server_list: Element<'a, RightSubviewMsg
-> =
-                iced::widget::Scrollable::new(server_scroll_content)
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .direction(iced::widget::scrollable::Direction::Vertical(
-                        iced::widget::scrollable::Scrollbar::default()
-                            .width(0)
-                            .scroller_width(0),
-                    ))
-                    .style(theme::scrollable::hidden)
-                    .smooth_scroll(config.runtime.smooth_scrolling)
-                    .into();
-
-            // Panel derecho fijo (Servers/Salas) ubicado sobre los botones redondos con 8px de distancia
-            let q_lower =
-                self.add_server_panel_search.trim().to_ascii_lowercase();
-            let configured_servers = list_servers_with_channels_from_config();
-            let mut right_rows: Vec<Element<'a, RightSubviewMsg
->> = Vec::new();
-            for (srv_name, srv_channels) in configured_servers {
-                let srv_matches = q_lower.is_empty()
-                    || srv_name.to_ascii_lowercase().contains(&q_lower);
-                let matching_chs: Vec<String> = srv_channels
-                    .into_iter()
-                    .filter(|ch| {
-                        srv_matches
-                            || ch.to_ascii_lowercase().contains(&q_lower)
-                    })
-                    .collect();
-                if !srv_matches && matching_chs.is_empty() {
-                    continue;
-                }
-
-                let is_editing_this = form
-                    .editing_original_name
-                    .as_deref()
-                    .is_some_and(|orig| orig.eq_ignore_ascii_case(&srv_name));
-                let srv_for_click = srv_name.clone();
-
-                right_rows.push(
-                    iced::widget::button(
-                        container(
-                            text(srv_name)
-                                .size(font_size - 1.0)
-                                .style(theme::text::secondary)
-                                .font(font::PRIMARY.clone()),
-                        )
-                        .width(Length::Fill)
-                        .padding(padding::vertical(3).left(4).right(4)),
-                    )
-                    .width(Length::Fill)
-                    .padding(0)
-                    .style(move |_theme: &Theme, status| {
-                        let hovered = matches!(
-                            status,
-                            iced::widget::button::Status::Hovered
-                        );
-                        iced::widget::button::Style {
-                            background: None,
-                            border: iced::Border {
-                                color: if is_editing_this || hovered {
-                                    yellow
-                                } else {
-                                    iced::Color::TRANSPARENT
-                                },
-                                width: if is_editing_this || hovered {
-                                    1.0
-                                } else {
-                                    0.0
-                                },
-                                radius: 4.0.into(),
-                            },
-                            ..Default::default()
-                        }
-                    })
-                    .on_press(RightSubviewMsg
-::AddServerSelectServer(
-                        srv_for_click.clone(),
-                    ))
-                    .into(),
-                );
-            }
-
-            let panel_list_scroll = iced::widget::Scrollable::new(
-                container(Column::with_children(right_rows).spacing(2))
-                    .width(Length::Fill)
-                    .align_y(iced::Alignment::End),
-            )
-            .direction(iced::widget::scrollable::Direction::Vertical(
-                iced::widget::scrollable::Scrollbar::default()
-                    .width(0)
-                    .scroller_width(0),
-            ))
-            .style(theme::scrollable::hidden)
-            .width(Length::Fill)
-            .height(Length::Shrink);
-
-            let right_list_bubble = container(panel_list_scroll)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .align_y(iced::Alignment::End)
-                .padding(padding::vertical(6).horizontal(8))
-                .style(qs_box_style);
-
-            let panel_search_icon: Option<Element<'a, RightSubviewMsg
->> =
-                Some({
-                    container(
-                        crate::icon::search()
-                            .width(15)
-                            .height(15)
-                            .style(theme::text::secondary),
-                    )
-                    .padding(padding::right(2))
-                    .align_y(iced::Alignment::Center)
-                    .into()
-                });
-
-            let panel_search_row = row![
-                text_input("", &self.add_server_panel_search)
-                    .on_input(RightSubviewMsg
-::AddServerPanelSearch)
-                    .size(font_size)
-                    .font(qs_font)
-                    .padding([4, 6])
-                    .width(Length::Fill)
-                    .style(move |theme, status| {
-                        let mut st = theme::text_input::primary(theme, status);
-                        st.background = iced::Color::TRANSPARENT.into();
-                        st.border.width = 0.0;
-                        if qs_terminal {
-                            st.value = iced::Color::WHITE;
-                        }
-                        st
-                    }),
-            ]
-            .extend(panel_search_icon)
-            .spacing(4)
-            .align_y(iced::Alignment::Center)
-            .width(Length::Fill);
-
-            let panel_search_box: Element<'a, RightSubviewMsg
-> =
-                container(panel_search_row)
-                    .width(Length::Fill)
-                    .height(Length::Shrink)
-                    .padding(padding::vertical(6).horizontal(12))
-                    .style(qs_box_style)
-                    .into();
-
-            let action_btn = |glyph: &'static str,
-                              w: f32,
-                              msg: RightSubviewMsg
-|
-             -> Element<'a, RightSubviewMsg
-> {
-                iced::widget::button(
-                    container(
-                        text(glyph)
-                            .size(font_size)
-                            .font(qs_font)
-                            .style(theme::text::secondary),
-                    )
-                    .width(Length::Fill)
-                    .padding(padding::vertical(8))
-                    .align_x(iced::Alignment::Center)
-                    .align_y(iced::Alignment::Center),
-                )
-                .width(Length::Fixed(w))
-                .height(Length::Shrink)
-                .padding(0)
-                .style(move |theme: &Theme, status| {
-                    qs_btn_style(theme, status, false)
-                })
-                .on_press(msg)
-                .into()
-            };
-
-            let can_submit = !form.name.trim().is_empty()
-                || !form.server.trim().is_empty()
-                || !form.nickname.trim().is_empty()
-                || !form.channels.trim().is_empty();
-            let bottom_right: Element<'a, RightSubviewMsg
-> = if can_submit {
-                let half_w = (panel_width - 8.0) / 2.0;
-                row![
-                    action_btn(
-                        "✓",
-                        half_w,
-                        RightSubviewMsg
-::AddServerMsg(AddServerMsg::Submit)
-                    ),
-                    action_btn("✕", half_w, RightSubviewMsg
-::CloseSubView)
-                ]
-                .spacing(8)
-                .width(Length::Fixed(panel_width))
-                .align_y(iced::Alignment::Center)
-                .into()
-            } else {
-                action_btn("✕", panel_width, RightSubviewMsg
-::CloseSubView)
-            };
-            let right_column =
-                column![right_list_bubble, panel_search_box, bottom_right]
-                    .spacing(8)
-                    .width(Length::Fixed(panel_width))
-                    .height(Length::Fill);
-            let mut add_server_row = row![
-                container(
-                    container(server_list)
-                        .width(Length::Fill)
-                        .height(Length::Shrink)
-                )
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .align_y(iced::Alignment::Center)
-                .padding(padding::top(8).bottom(46).left(44).right(44))
-            ];
-            if qs_terminal {
-                add_server_row = add_server_row.push(
-                    container(
-                        iced::widget::Space::new()
-                            .width(Length::Fixed(1.0))
-                            .height(Length::Fill),
-                    )
-                    .width(Length::Fixed(1.0))
-                    .height(Length::Fill)
-                    .style(|_| container::Style {
-                        background: Some(iced::Color::WHITE.into()),
-                        ..Default::default()
-                    }),
-                );
-            }
-            add_server_row
-                .push(right_column)
-                .spacing(if qs_terminal { 0 } else { 8 })
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .padding(padding::top(8).bottom(8).left(8).right(8))
-                .into()
-        } else if self.theme_picker_open {
+        let body: Element<'a, RightSubviewMsg> = if self.theme_picker_open {
             let presets: [(&'static str, iced::Color, iced::Color, iced::Color);
                 29] = [
                 (
@@ -12194,68 +11809,55 @@ impl Dashboard {
                 &'static str,
                 &'a str,
                 iced::Color,
-                fn(String) -> RightSubviewMsg
-,
+                fn(String) -> RightSubviewMsg,
             ); 6] = [
                 (
                     0,
                     "Background",
                     &self.custom_theme_bg_input,
                     iced::Color::from_rgb8(0x1b, 0x1a, 0x1d),
-                    RightSubviewMsg
-::CustomThemeBg
-                        as fn(String) -> RightSubviewMsg
-,
+                    RightSubviewMsg::CustomThemeBg
+                        as fn(String) -> RightSubviewMsg,
                 ),
                 (
                     1,
                     "Bubbles & Panel",
                     &self.custom_theme_bubble_input,
                     iced::Color::from_rgb8(0x27, 0x25, 0x2a),
-                    RightSubviewMsg
-::CustomThemeBubble
-                        as fn(String) -> RightSubviewMsg
-,
+                    RightSubviewMsg::CustomThemeBubble
+                        as fn(String) -> RightSubviewMsg,
                 ),
                 (
                     2,
                     "Accent / Selection",
                     &self.custom_theme_accent_input,
                     iced::Color::from_rgb8(0xa6, 0x8c, 0x44),
-                    RightSubviewMsg
-::CustomThemeAccent
-                        as fn(String) -> RightSubviewMsg
-,
+                    RightSubviewMsg::CustomThemeAccent
+                        as fn(String) -> RightSubviewMsg,
                 ),
                 (
                     3,
                     "Mention Nick",
                     &self.custom_mention_color_input,
                     iced::Color::from_rgb8(0xa6, 0x8c, 0x44),
-                    RightSubviewMsg
-::CustomMentionColor
-                        as fn(String) -> RightSubviewMsg
-,
+                    RightSubviewMsg::CustomMentionColor
+                        as fn(String) -> RightSubviewMsg,
                 ),
                 (
                     4,
                     "My Messages",
                     &self.custom_self_msg_color_input,
                     iced::Color::from_rgb8(0xa8, 0xd5, 0xba),
-                    RightSubviewMsg
-::CustomSelfMsgColor
-                        as fn(String) -> RightSubviewMsg
-,
+                    RightSubviewMsg::CustomSelfMsgColor
+                        as fn(String) -> RightSubviewMsg,
                 ),
                 (
                     5,
                     "Action (/me)",
                     &self.custom_action_color_input,
                     iced::Color::from_rgb8(0xd9, 0x82, 0x45),
-                    RightSubviewMsg
-::CustomActionColor
-                        as fn(String) -> RightSubviewMsg
-,
+                    RightSubviewMsg::CustomActionColor
+                        as fn(String) -> RightSubviewMsg,
                 ),
             ];
             let (_, _, sel_hex_raw, sel_fallback, _) =
@@ -12274,8 +11876,7 @@ impl Dashboard {
             let theme_color_picker =
                 container(crate::widget::color_picker::wallpaper_color_picker(
                     active_picker_color,
-                    RightSubviewMsg
-::ThemePickerColorPicked,
+                    RightSubviewMsg::ThemePickerColorPicked,
                 ))
                 .width(Length::Fill)
                 .height(Length::Fixed(148.0))
@@ -12302,8 +11903,7 @@ impl Dashboard {
                 },
                 ..Default::default()
             });
-            let mut slot_rows: Vec<Element<'a, RightSubviewMsg
->> = Vec::new();
+            let mut slot_rows: Vec<Element<'a, RightSubviewMsg>> = Vec::new();
             for (idx, title, val, fallback, on_chg) in slots {
                 let is_sel = self.theme_picker_selected_slot == idx;
                 let slot_color = parse_hex_color(val).unwrap_or(fallback);
@@ -12334,8 +11934,7 @@ impl Dashboard {
                     background: None,
                     ..Default::default()
                 })
-                .on_press(RightSubviewMsg
-::SelectThemeSlot(idx));
+                .on_press(RightSubviewMsg::SelectThemeSlot(idx));
                 let code_box = text_input("#000000", val)
                     .on_input(on_chg)
                     .size(font_size * 0.9)
@@ -12406,17 +12005,14 @@ impl Dashboard {
                         ..Default::default()
                     }
                 })
-                .on_press(RightSubviewMsg
-::RandomTheme),
+                .on_press(RightSubviewMsg::RandomTheme),
             )
             .width(Length::Shrink)
             .padding(padding::vertical(6).horizontal(10))
             .style(qs_box_style);
             let (mut light_rows, mut dark_rows): (
-                Vec<Element<'a, RightSubviewMsg
->>,
-                Vec<Element<'a, RightSubviewMsg
->>,
+                Vec<Element<'a, RightSubviewMsg>>,
+                Vec<Element<'a, RightSubviewMsg>>,
             ) = (Vec::new(), Vec::new());
             for (label, bg, bubble, accent) in presets {
                 if !theme_q.is_empty()
@@ -12430,8 +12026,7 @@ impl Dashboard {
                         .is_some_and(|c| c == bubble)
                     && parse_hex_color(&self.custom_theme_accent_input)
                         .is_some_and(|c| c == accent);
-                let btn: Element<'a, RightSubviewMsg
-> = iced::widget::button(
+                let btn: Element<'a, RightSubviewMsg> = iced::widget::button(
                     container(text(label).size(font_size).font(qs_font).style(
                         move |t: &Theme| {
                             if is_sel {
@@ -12464,8 +12059,7 @@ impl Dashboard {
                         ..Default::default()
                     }
                 })
-                .on_press(RightSubviewMsg
-::ApplyTheme(bg, bubble, accent))
+                .on_press(RightSubviewMsg::ApplyTheme(bg, bubble, accent))
                 .into();
                 let [r, g, b, _] = bg.into_rgba8();
                 if 0.299 * (r as f32) + 0.587 * (g as f32) + 0.114 * (b as f32)
@@ -12476,8 +12070,7 @@ impl Dashboard {
                     dark_rows.push(btn);
                 }
             }
-            let mut right_theme_items: Vec<Element<'a, RightSubviewMsg
->> = vec![
+            let mut right_theme_items: Vec<Element<'a, RightSubviewMsg>> = vec![
                 theme_color_picker.into(),
                 picker_hex_box.into(),
                 iced::widget::Space::new().height(8).into(),
@@ -12537,8 +12130,7 @@ impl Dashboard {
             let theme_search_box = container(
                 row![
                     text_input("", &self.theme_picker_search)
-                        .on_input(RightSubviewMsg
-::ThemePickerSearch)
+                        .on_input(RightSubviewMsg::ThemePickerSearch)
                         .size(font_size)
                         .font(qs_font)
                         .padding([4, 6])
@@ -12565,8 +12157,7 @@ impl Dashboard {
             .padding(padding::vertical(6).horizontal(12))
             .style(qs_box_style);
             let half_w = (panel_width - 8.0) / 2.0;
-            let t_btn = |g: &'static str, m: RightSubviewMsg
-| {
+            let t_btn = |g: &'static str, m: RightSubviewMsg| {
                 iced::widget::button(
                     container(
                         text(g)
@@ -12587,10 +12178,8 @@ impl Dashboard {
                 right_themes_box,
                 theme_search_box,
                 row![
-                    t_btn("OK", RightSubviewMsg
-::ThemePickerSave),
-                    t_btn("✕", RightSubviewMsg
-::ThemePickerDiscard)
+                    t_btn("OK", RightSubviewMsg::ThemePickerSave),
+                    t_btn("✕", RightSubviewMsg::ThemePickerDiscard)
                 ]
                 .spacing(8)
                 .width(Length::Fixed(panel_width))
@@ -12610,8 +12199,7 @@ impl Dashboard {
         } else if let Some(families) = self.font_picker_families.as_ref() {
             let cur_fam = load_mode_font_family();
             let fq = self.font_picker_search.trim().to_ascii_lowercase();
-            let mut f_items: Vec<Element<'a, RightSubviewMsg
->> = Vec::new();
+            let mut f_items: Vec<Element<'a, RightSubviewMsg>> = Vec::new();
             for fam in families.iter().filter(|f| {
                 fq.is_empty() || f.to_ascii_lowercase().contains(&fq)
             }) {
@@ -12656,8 +12244,7 @@ impl Dashboard {
                             ..Default::default()
                         }
                     })
-                    .on_press(RightSubviewMsg
-::SelectFont(fam.clone()))
+                    .on_press(RightSubviewMsg::SelectFont(fam.clone()))
                     .into(),
                 );
             }
@@ -12683,8 +12270,7 @@ impl Dashboard {
             let f_picker =
                 container(crate::widget::color_picker::wallpaper_color_picker(
                     active_fc,
-                    RightSubviewMsg
-::FontColorPicked,
+                    RightSubviewMsg::FontColorPicked,
                 ))
                 .width(Length::Fill)
                 .height(Length::Fixed(148.0))
@@ -12715,10 +12301,8 @@ impl Dashboard {
                     .style(theme::text::primary),
                 iced::widget::Space::new().width(Length::Fill),
                 text_input("19", &self.font_size_custom_input)
-                    .on_input(RightSubviewMsg
-::FontSizeCustomInput)
-                    .on_submit(RightSubviewMsg
-::FontSizeCustomSubmit)
+                    .on_input(RightSubviewMsg::FontSizeCustomInput)
+                    .on_submit(RightSubviewMsg::FontSizeCustomSubmit)
                     .size(font_size * 0.95)
                     .font(qs_font)
                     .align_x(iced::alignment::Horizontal::Center)
@@ -12740,10 +12324,8 @@ impl Dashboard {
                     .style(theme::text::primary),
                 iced::widget::Space::new().width(Length::Fill),
                 text_input("#e8e6e3", &self.font_color_custom_input)
-                    .on_input(RightSubviewMsg
-::FontColorCustomInput)
-                    .on_submit(RightSubviewMsg
-::FontColorCustomSubmit)
+                    .on_input(RightSubviewMsg::FontColorCustomInput)
+                    .on_submit(RightSubviewMsg::FontColorCustomSubmit)
                     .size(font_size * 0.9)
                     .font(qs_font)
                     .align_x(iced::alignment::Horizontal::Center)
@@ -12767,8 +12349,7 @@ impl Dashboard {
             .style(qs_box_style);
             let cur_leaked: &'static str =
                 Box::leak(cur_fam.clone().into_boxed_str());
-            let _active_font_box: Element<'_, RightSubviewMsg
-> = container(
+            let _active_font_box: Element<'_, RightSubviewMsg> = container(
                 container(
                     text(cur_fam)
                         .size(font_size)
@@ -12808,8 +12389,7 @@ impl Dashboard {
             let f_search = container(
                 row![
                     text_input("", &self.font_picker_search)
-                        .on_input(RightSubviewMsg
-::FontSearchChanged)
+                        .on_input(RightSubviewMsg::FontSearchChanged)
                         .size(font_size)
                         .font(qs_font)
                         .padding([4, 6])
@@ -12836,8 +12416,7 @@ impl Dashboard {
             .padding([6, 12])
             .style(qs_box_style);
             let half_w = (panel_width - 8.0) / 2.0;
-            let f_btn = |g: &'static str, m: RightSubviewMsg
-| {
+            let f_btn = |g: &'static str, m: RightSubviewMsg| {
                 iced::widget::button(
                     container(
                         text(g)
@@ -12861,10 +12440,8 @@ impl Dashboard {
                 fonts_list_bubble,
                 f_search,
                 row![
-                    f_btn("OK", RightSubviewMsg
-::FontPickerSave),
-                    f_btn("✕", RightSubviewMsg
-::FontPickerDiscard)
+                    f_btn("OK", RightSubviewMsg::FontPickerSave),
+                    f_btn("✕", RightSubviewMsg::FontPickerDiscard)
                 ]
                 .spacing(8)
                 .width(Length::Fixed(panel_width))
@@ -12892,16 +12469,14 @@ impl Dashboard {
             let preview_card =
                 container(crate::widget::color_picker::wallpaper_color_picker(
                     active_color,
-                    RightSubviewMsg
-::WallpaperColorPicked,
+                    RightSubviewMsg::WallpaperColorPicked,
                 ))
                 .width(Length::Fill)
                 .height(Length::Fixed(148.0))
                 .padding(0);
             let hex_code_box =
                 text_input("#121A24", &self.wallpaper_color_input)
-                    .on_input(RightSubviewMsg
-::WallpaperColorInput)
+                    .on_input(RightSubviewMsg::WallpaperColorInput)
                     .size(font_size * 0.95)
                     .font(qs_font)
                     .align_x(iced::alignment::Horizontal::Center)
@@ -12942,13 +12517,11 @@ impl Dashboard {
                     background: None,
                     ..Default::default()
                 })
-                .on_press(RightSubviewMsg
-::WallpaperColorTarget(is_c))
+                .on_press(RightSubviewMsg::WallpaperColorTarget(is_c))
             };
             let img_on =
                 matches!(self.wallpaper_mode, WallpaperMode::Image(_, _));
-            let opt_row = |lbl: &'static str, on: bool, m: RightSubviewMsg
-| {
+            let opt_row = |lbl: &'static str, on: bool, m: RightSubviewMsg| {
                 iced::widget::button(
                     row![
                         text(lbl)
@@ -12985,11 +12558,9 @@ impl Dashboard {
                     opt_row(
                         "Line",
                         self.chat_border_line,
-                        RightSubviewMsg
-::ToggleChatBorderLine
+                        RightSubviewMsg::ToggleChatBorderLine
                     ),
-                    opt_row("Imagen", img_on, RightSubviewMsg
-::WallpaperImage)
+                    opt_row("Imagen", img_on, RightSubviewMsg::WallpaperImage)
                 ]
                 .spacing(6),
             )
@@ -13065,8 +12636,7 @@ impl Dashboard {
                         ..Default::default()
                     })
                     .on_press(
-                        RightSubviewMsg
-::WallpaperColorInput(
+                        RightSubviewMsg::WallpaperColorInput(
                             hex_code.to_string(),
                         ),
                     ),
@@ -13088,8 +12658,7 @@ impl Dashboard {
             .padding([8, 8])
             .style(qs_box_style);
             let half_w = (panel_width - 8.0) / 2.0;
-            let w_btn = |g: &'static str, m: RightSubviewMsg
-| {
+            let w_btn = |g: &'static str, m: RightSubviewMsg| {
                 iced::widget::button(
                     container(
                         text(g)
@@ -13112,10 +12681,8 @@ impl Dashboard {
                 options_bubble,
                 p_bubble,
                 row![
-                    w_btn("OK", RightSubviewMsg
-::WallpaperColorSave),
-                    w_btn("✕", RightSubviewMsg
-::WallpaperColorClose)
+                    w_btn("OK", RightSubviewMsg::WallpaperColorSave),
+                    w_btn("✕", RightSubviewMsg::WallpaperColorClose)
                 ]
                 .spacing(8)
                 .width(Length::Fixed(panel_width))
@@ -13167,10 +12734,7 @@ impl Dashboard {
                         background: None,
                         ..Default::default()
                     })
-                    .on_press(
-                        RightSubviewMsg
-::IgnoredSelectNick(nick.clone()),
-                    ),
+                    .on_press(RightSubviewMsg::IgnoredSelectNick(nick.clone())),
                 );
             }
             let ign_box = container(
@@ -13191,8 +12755,7 @@ impl Dashboard {
             let ign_s = container(
                 row![
                     text_input("", &self.ignored_search_query)
-                        .on_input(RightSubviewMsg
-::IgnoredSearch)
+                        .on_input(RightSubviewMsg::IgnoredSearch)
                         .size(font_size)
                         .font(qs_font)
                         .padding([4, 6])
@@ -13219,8 +12782,7 @@ impl Dashboard {
             .padding([6, 12])
             .style(qs_box_style);
             let half_w = (panel_width - 8.0) / 2.0;
-            let i_btn = |g: &'static str, m: RightSubviewMsg
-| {
+            let i_btn = |g: &'static str, m: RightSubviewMsg| {
                 iced::widget::button(
                     container(
                         text(g)
@@ -13241,17 +12803,13 @@ impl Dashboard {
                 ign_box,
                 ign_s,
                 row![
-                    i_btn("Clear", RightSubviewMsg
-::IgnoredDraftClear),
-                    i_btn("Un-Ig", RightSubviewMsg
-::IgnoredDraftUnignore)
+                    i_btn("Clear", RightSubviewMsg::IgnoredDraftClear),
+                    i_btn("Un-Ig", RightSubviewMsg::IgnoredDraftUnignore)
                 ]
                 .spacing(8),
                 row![
-                    i_btn("OK", RightSubviewMsg
-::IgnoredSave),
-                    i_btn("✕", RightSubviewMsg
-::IgnoredDiscard)
+                    i_btn("OK", RightSubviewMsg::IgnoredSave),
+                    i_btn("✕", RightSubviewMsg::IgnoredDiscard)
                 ]
                 .spacing(8)
             ]
@@ -13265,8 +12823,7 @@ impl Dashboard {
                 .padding(padding::all(8))
                 .into()
         };
-        let base_qs: Element<'a, RightSubviewMsg
-> = container(
+        let base_qs: Element<'a, RightSubviewMsg> = container(
             column![top_bar, body]
                 .width(Length::Fill)
                 .height(Length::Fill),
@@ -13301,145 +12858,53 @@ impl Dashboard {
         .into();
 
         base_qs.map(|msg| match msg {
-            RightSubviewMsg
-::SelectFont(family) => {
+            RightSubviewMsg::SelectFont(family) => {
                 Message::SelectFontFamily(family)
             }
-            RightSubviewMsg
-::FontPickerSave => Message::SaveFontPicker,
-            RightSubviewMsg
-::FontPickerDiscard => Message::DiscardFontPicker,
-            RightSubviewMsg
-::CloseSubView => {
-                if self.font_picker_families.is_some() {
-                    Message::CloseFontPicker
-                } else if self.theme_picker_open {
-                    Message::CloseThemePicker
-                } else if self.ignored_users_open {
-                    Message::CloseIgnoredUsers
-                } else {
-                    Message::AddServerCancel
-                }
-            }
-            RightSubviewMsg
-::AddServerMsg(sub) => match sub {
-                AddServerMsg::Name(v) => Message::AddServerNameChanged(v),
-                AddServerMsg::ToggleAutoconnect => {
-                    let cur = self
-                        .add_server_form
-                        .as_ref()
-                        .is_some_and(|f| f.autoconnect);
-                    Message::AddServerAutoconnectToggled(!cur)
-                }
-                AddServerMsg::Server(v) => Message::AddServerHostChanged(v),
-                AddServerMsg::Port(v) => Message::AddServerPortChanged(v),
-                AddServerMsg::ToggleTls => {
-                    let cur = self
-                        .add_server_form
-                        .as_ref()
-                        .is_some_and(|f| f.use_tls);
-                    Message::AddServerTlsToggled(!cur)
-                }
-                AddServerMsg::ToggleWebsocket => {
-                    let cur = self
-                        .add_server_form
-                        .as_ref()
-                        .is_some_and(|f| f.websocket);
-                    Message::AddServerWebsocketToggled(!cur)
-                }
-                AddServerMsg::SaslUser(v) => {
-                    Message::AddServerSaslUserChanged(v)
-                }
-                AddServerMsg::SaslPass(v) => {
-                    Message::AddServerSaslPassChanged(v)
-                }
-                AddServerMsg::Nickname(v) => {
-                    Message::AddServerNicknameChanged(v)
-                }
-                AddServerMsg::Delay(v) => Message::AddServerDelayChanged(v),
-                AddServerMsg::Channels(v) => {
-                    Message::AddServerChannelsChanged(v)
-                }
-                AddServerMsg::PostCommand(v) => {
-                    Message::AddServerPostCmdChanged(v)
-                }
-                AddServerMsg::Submit => Message::AddServerSubmit,
-            },
-            RightSubviewMsg
-::AddServerTab(idx) => {
-                Message::AddServerFocusField(idx)
-            }
-            RightSubviewMsg
-::AddServerSelectServer(srv) => {
-                Message::AddServerSelectExisting(srv)
-            }
-            RightSubviewMsg
-::AddServerPanelSearch(q) => {
-                Message::AddServerPanelSearchChanged(q)
-            }
-            RightSubviewMsg
-::DragWindow => Message::RightSubviewDragWindow
-,
-            RightSubviewMsg
-::MinimizeWindow => {
+            RightSubviewMsg::FontPickerSave => Message::SaveFontPicker,
+            RightSubviewMsg::FontPickerDiscard => Message::DiscardFontPicker,
+            RightSubviewMsg::DragWindow => Message::RightSubviewDragWindow,
+            RightSubviewMsg::MinimizeWindow => {
                 Message::RightSubviewMinimizeWindow
-
             }
-            RightSubviewMsg
-::MaximizeWindow => {
+            RightSubviewMsg::MaximizeWindow => {
                 Message::RightSubviewMaximizeWindow
-
             }
-            RightSubviewMsg
-::ToggleFullscreenWindow => {
+            RightSubviewMsg::ToggleFullscreenWindow => {
                 Message::RightSubviewToggleFullscreenWindow
-
             }
-            RightSubviewMsg
-::CloseWindow => {
+            RightSubviewMsg::CloseWindow => {
                 Message::Sidebar(sidebar::Message::QuitApplication)
             }
-            RightSubviewMsg
-::WallpaperImage => Message::WallpaperSelectImage,
-            RightSubviewMsg
-::WallpaperColorInput(v) => {
+            RightSubviewMsg::WallpaperImage => Message::WallpaperSelectImage,
+            RightSubviewMsg::WallpaperColorInput(v) => {
                 Message::WallpaperColorChanged(v)
             }
-            RightSubviewMsg
-::WallpaperColorPicked(c) => {
+            RightSubviewMsg::WallpaperColorPicked(c) => {
                 let [r, g, b, _] = c.into_rgba8();
                 Message::WallpaperColorChanged(format!(
                     "#{r:02X}{g:02X}{b:02X}"
                 ))
             }
-            RightSubviewMsg
-::WallpaperColorTarget(chat) => {
+            RightSubviewMsg::WallpaperColorTarget(chat) => {
                 Message::WallpaperColorTargetChanged(chat)
             }
-            RightSubviewMsg
-::WallpaperColorSave => Message::WallpaperColorSave,
-            RightSubviewMsg
-::WallpaperColorClose => {
+            RightSubviewMsg::WallpaperColorSave => Message::WallpaperColorSave,
+            RightSubviewMsg::WallpaperColorClose => {
                 Message::WallpaperColorClose
             }
-            RightSubviewMsg
-::ToggleChatBorderLine => {
+            RightSubviewMsg::ToggleChatBorderLine => {
                 Message::ToggleChatBorderLine
             }
-            RightSubviewMsg
-::ThemePickerSave => Message::SaveThemePicker,
-            RightSubviewMsg
-::ThemePickerDiscard => Message::DiscardThemePicker,
-            RightSubviewMsg
-::ThemePickerSearch(q) => {
+            RightSubviewMsg::ThemePickerSave => Message::SaveThemePicker,
+            RightSubviewMsg::ThemePickerDiscard => Message::DiscardThemePicker,
+            RightSubviewMsg::ThemePickerSearch(q) => {
                 Message::ThemePickerSearchChanged(q)
             }
-            RightSubviewMsg
-::SelectThemeSlot(slot) => {
+            RightSubviewMsg::SelectThemeSlot(slot) => {
                 Message::SelectThemePickerSlot(slot)
             }
-            RightSubviewMsg
-::ThemePickerColorPicked(c) => {
+            RightSubviewMsg::ThemePickerColorPicked(c) => {
                 let [r, g, b, _] = c.into_rgba8();
                 let hex = format!("#{r:02x}{g:02x}{b:02x}");
                 match self.theme_picker_selected_slot {
@@ -13451,79 +12916,59 @@ impl Dashboard {
                     _ => Message::CustomActionColorChanged(hex),
                 }
             }
-            RightSubviewMsg
-::ApplyTheme(bg, bubble, accent) => {
+            RightSubviewMsg::ApplyTheme(bg, bubble, accent) => {
                 Message::ApplyThreeColorTheme(bg, bubble, accent)
             }
-            RightSubviewMsg
-::RandomTheme => Message::RandomThreeColorTheme,
-            RightSubviewMsg
-::FontSizeCustomInput(v) => {
+            RightSubviewMsg::RandomTheme => Message::RandomThreeColorTheme,
+            RightSubviewMsg::FontSizeCustomInput(v) => {
                 Message::CustomFontSizeChanged(v)
             }
-            RightSubviewMsg
-::FontSizeCustomSubmit => {
+            RightSubviewMsg::FontSizeCustomSubmit => {
                 Message::SubmitCustomFontSize
             }
-            RightSubviewMsg
-::CustomThemeBg(v) => {
+            RightSubviewMsg::CustomThemeBg(v) => {
                 Message::CustomThemeBgChanged(v)
             }
-            RightSubviewMsg
-::CustomThemeBubble(v) => {
+            RightSubviewMsg::CustomThemeBubble(v) => {
                 Message::CustomThemeBubbleChanged(v)
             }
-            RightSubviewMsg
-::CustomThemeAccent(v) => {
+            RightSubviewMsg::CustomThemeAccent(v) => {
                 Message::CustomThemeAccentChanged(v)
             }
-            RightSubviewMsg
-::FontColorCustomInput(v) => {
+            RightSubviewMsg::FontColorCustomInput(v) => {
                 Message::CustomFontColorChanged(v)
             }
-            RightSubviewMsg
-::FontColorPicked(c) => {
+            RightSubviewMsg::FontColorPicked(c) => {
                 let [r, g, b, _] = c.into_rgba8();
                 Message::CustomFontColorChanged(format!(
                     "#{r:02x}{g:02x}{b:02x}"
                 ))
             }
-            RightSubviewMsg
-::FontColorCustomSubmit => {
+            RightSubviewMsg::FontColorCustomSubmit => {
                 Message::SubmitCustomFontColor
             }
-            RightSubviewMsg
-::CustomMentionColor(v) => {
+            RightSubviewMsg::CustomMentionColor(v) => {
                 Message::CustomMentionColorChanged(v)
             }
-            RightSubviewMsg
-::CustomSelfMsgColor(v) => {
+            RightSubviewMsg::CustomSelfMsgColor(v) => {
                 Message::CustomSelfMsgColorChanged(v)
             }
-            RightSubviewMsg
-::CustomActionColor(v) => {
+            RightSubviewMsg::CustomActionColor(v) => {
                 Message::CustomActionColorChanged(v)
             }
-            RightSubviewMsg
-::IgnoredSearch(q) => {
+            RightSubviewMsg::IgnoredSearch(q) => {
                 Message::IgnoredSearchChanged(q)
             }
-            RightSubviewMsg
-::IgnoredSelectNick(n) => {
+            RightSubviewMsg::IgnoredSelectNick(n) => {
                 Message::SelectIgnoredNick(n)
             }
-            RightSubviewMsg
-::IgnoredDraftUnignore => {
+            RightSubviewMsg::IgnoredDraftUnignore => {
                 Message::IgnoredDraftUnignore
             }
-            RightSubviewMsg
-::IgnoredDraftClear => Message::IgnoredDraftClear,
-            RightSubviewMsg
-::IgnoredSave => Message::SaveIgnoredUsers,
-            RightSubviewMsg
-::IgnoredDiscard => Message::DiscardIgnoredUsers,
-            RightSubviewMsg
-::FontSearchChanged(q) => {
+            RightSubviewMsg::IgnoredDraftClear => Message::IgnoredDraftClear,
+            RightSubviewMsg::IgnoredSave => Message::SaveIgnoredUsers,
+            RightSubviewMsg::IgnoredDiscard => Message::DiscardIgnoredUsers,
+            RightSubviewMsg::FontSearchChanged(q) => {
                 Message::FontPickerSearchChanged(q)
             }
         })
@@ -13647,167 +13092,24 @@ fn set_font_family_in_config(family: &str) -> std::io::Result<()> {
     std::fs::write(path, updated)
 }
 
-fn add_server_focus_task(form: &AddServerForm) -> Task<Message> {
-    let text_idx = match form.focused_field {
-        0 => Some(0),
-        1 => Some(1),
-        2 => Some(2),
-        3 => Some(3),
-        4 => Some(4),
-        8 => Some(5),
-        9 => Some(6),
-        10 => Some(7),
-        11 => Some(8),
-        _ => None, // 5, 6, 7 son burbujas On/Off
-    };
-
-    if let Some(t_idx) = text_idx {
-        iced::widget::operation::focus(form.field_ids[t_idx].clone())
-    } else {
-        iced::widget::operation::focus(iced::widget::Id::unique())
-    }
-}
-
-fn list_servers_with_channels_from_config() -> Vec<(String, Vec<String>)> {
-    let Ok(content) = std::fs::read_to_string(Config::path()) else {
-        return Vec::new();
-    };
-    let mut servers: Vec<(String, Vec<String>)> = Vec::new();
-    let mut current: Option<usize> = None;
-
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            if let Some(rest) = trimmed.strip_prefix("[servers.")
-                && let Some(srv) = rest.strip_suffix(']')
-                && !srv.contains('.')
-            {
-                servers.push((srv.to_string(), Vec::new()));
-                current = Some(servers.len() - 1);
-            } else {
-                current = None;
-            }
-            continue;
-        }
-        if let Some(idx) = current
-            && let Some(rest) = trimmed.strip_prefix("channels")
-            && let Some(val) = rest.trim_start().strip_prefix('=')
-        {
-            let inner =
-                val.trim().trim_start_matches('[').trim_end_matches(']');
-            let chs: Vec<String> = inner
-                .split(',')
-                .map(|s| s.trim().trim_matches('"').to_string())
-                .filter(|s| !s.is_empty())
-                .collect();
-            servers[idx].1 = chs;
-        }
-    }
-    servers
-}
-
-fn load_server_form_from_config(target_name: &str) -> Option<AddServerForm> {
-    let content = std::fs::read_to_string(Config::path()).ok()?;
-    let mut form = AddServerForm {
-        editing_original_name: Some(target_name.to_string()),
-        name: target_name.to_string(),
-        ..AddServerForm::default()
-    };
-
-    let exact_header = format!("[servers.{target_name}]");
-    let sasl_header = format!("[servers.{target_name}.sasl.plain]");
-    let mut section = 0; // 1 = server, 2 = sasl.plain
-    let mut found = false;
-
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            if trimmed == exact_header {
-                section = 1;
-                found = true;
-            } else if trimmed == sasl_header {
-                section = 2;
-            } else {
-                section = 0;
-            }
-            continue;
-        }
-
-        if section == 1 {
-            if let Some((k, v)) = trimmed.split_once('=') {
-                let key = k.trim();
-                let val = v.trim();
-                match key {
-                    "server" => form.server = val.trim_matches('"').to_string(),
-                    "port" => form.port = val.to_string(),
-                    "nickname" => {
-                        form.nickname = val.trim_matches('"').to_string()
-                    }
-                    "use_tls" => form.use_tls = val == "true",
-                    "autoconnect" => form.autoconnect = val == "true",
-                    "use_websocket" => form.websocket = val == "true",
-                    "reconnect_delay" => form.delay = val.to_string(),
-                    "channels" => {
-                        let inner =
-                            val.trim_start_matches('[').trim_end_matches(']');
-                        let chs: Vec<String> = inner
-                            .split(',')
-                            .map(|s| s.trim().trim_matches('"').to_string())
-                            .filter(|s| !s.is_empty())
-                            .collect();
-                        form.channels = chs.join(", ");
-                    }
-                    "on_connect" => {
-                        let inner =
-                            val.trim_start_matches('[').trim_end_matches(']');
-                        let cmds: Vec<String> = inner
-                            .split(',')
-                            .map(|s| s.trim().trim_matches('"').to_string())
-                            .filter(|s| !s.is_empty())
-                            .collect();
-                        form.post_command = cmds.join(", ");
-                    }
-                    _ => {}
-                }
-            }
-        } else if section == 2
-            && let Some((k, v)) = trimmed.split_once('=')
-        {
-            match k.trim() {
-                "username" => {
-                    form.sasl_user = v.trim().trim_matches('"').to_string()
-                }
-                "password" => {
-                    form.sasl_pass = v.trim().trim_matches('"').to_string()
-                }
-                _ => {}
-            }
-        }
-    }
-
-    found.then_some(form)
-}
-
-fn append_server_to_config(form: &AddServerForm) -> std::io::Result<()> {
+pub(crate) fn append_server_to_config(
+    form: &AddServerForm,
+) -> std::io::Result<()> {
     let name = form.name.trim();
     let server = form.server.trim();
     let nickname = form.nickname.trim();
-
-    if name.is_empty() || server.is_empty() || nickname.is_empty() {
-        return Ok(());
-    }
-
-    let port: u16 = form.port.trim().parse().unwrap_or(if form.use_tls {
-        6697
-    } else {
-        6667
-    });
+    let Ok(port) = form.port.trim().parse::<u16>() else {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "missing or invalid port",
+        ));
+    };
 
     let channels_list: Vec<String> = form
         .channels
         .split(',')
         .map(str::trim)
-        .filter(|s| !s.is_empty())
+        .filter(|s| !s.trim_start_matches(['#', '&']).is_empty())
         .map(|ch| {
             if ch.starts_with('#') || ch.starts_with('&') {
                 format!("\"{ch}\"")
@@ -13817,6 +13119,21 @@ fn append_server_to_config(form: &AddServerForm) -> std::io::Result<()> {
         })
         .collect();
 
+    if name.is_empty()
+        || server.is_empty()
+        || nickname.is_empty()
+        || channels_list.is_empty()
+    {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "missing required server fields",
+        ));
+    }
+
+    let delay_raw = form.delay.trim();
+    let delay_value = if delay_raw.is_empty() { "0" } else { delay_raw };
+
+    let _ = remove_server_from_config(name);
     let path = Config::path();
     let mut content = std::fs::read_to_string(&path).unwrap_or_default();
 

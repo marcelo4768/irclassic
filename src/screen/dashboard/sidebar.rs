@@ -67,9 +67,15 @@ pub enum Message {
     UploadFile,
     SendTranslatedEnglish,
     OpenFontPicker,
-    OpenAddServer,
     RemoveServer(Server),
     OpenEmptyBuffer,
+    CloseFocusedBuffer,
+    ToggleSystemNotifications,
+    OpenAddServer,
+    ToggleInputNick,
+    ToggleFooterBtn0Alt,
+    ToggleFooterBtn1Alt,
+    ToggleFooterBtn2Alt,
 }
 
 #[derive(Debug, Clone)]
@@ -107,9 +113,12 @@ pub enum Event {
     UploadFile,
     SendTranslatedEnglish,
     OpenFontPicker,
-    OpenAddServer,
     RemoveServer(Server),
     OpenEmptyBuffer,
+    CloseFocusedBuffer,
+    ToggleSystemNotifications,
+    OpenAddServer,
+    ToggleInputNick,
 }
 
 #[derive(Clone)]
@@ -119,6 +128,9 @@ pub struct Sidebar {
     pub unread_buffers: hashbrown::HashSet<history::Kind>,
     pub highlight_buffers: hashbrown::HashSet<history::Kind>,
     pub show_server_tabs: hashbrown::HashSet<Server>,
+    pub footer_btn0_alt: bool,
+    pub footer_btn1_alt: bool,
+    pub footer_btn2_alt: bool,
     collapse: collapse::State,
     system_information: Option<iced::system::Information>,
 }
@@ -132,6 +144,9 @@ impl Sidebar {
                 unread_buffers: hashbrown::HashSet::new(),
                 highlight_buffers: hashbrown::HashSet::new(),
                 show_server_tabs: hashbrown::HashSet::new(),
+                footer_btn0_alt: false,
+                footer_btn1_alt: false,
+                footer_btn2_alt: false,
                 collapse: collapse::State::default(),
                 system_information: None,
             },
@@ -465,9 +480,6 @@ impl Sidebar {
             Message::OpenFontPicker => {
                 (Task::none(), Some(Event::OpenFontPicker))
             }
-            Message::OpenAddServer => {
-                (Task::none(), Some(Event::OpenAddServer))
-            }
             Message::RemoveServer(srv) => {
                 (Task::none(), Some(Event::RemoveServer(srv)))
             }
@@ -570,6 +582,30 @@ impl Sidebar {
             Message::SendTranslatedEnglish => {
                 (Task::none(), Some(Event::SendTranslatedEnglish))
             }
+            Message::CloseFocusedBuffer => {
+                (Task::none(), Some(Event::CloseFocusedBuffer))
+            }
+            Message::ToggleSystemNotifications => {
+                (Task::none(), Some(Event::ToggleSystemNotifications))
+            }
+            Message::OpenAddServer => {
+                (Task::none(), Some(Event::OpenAddServer))
+            }
+            Message::ToggleInputNick => {
+                (Task::none(), Some(Event::ToggleInputNick))
+            }
+            Message::ToggleFooterBtn0Alt => {
+                self.footer_btn0_alt = !self.footer_btn0_alt;
+                (Task::none(), None)
+            }
+            Message::ToggleFooterBtn1Alt => {
+                self.footer_btn1_alt = !self.footer_btn1_alt;
+                (Task::none(), None)
+            }
+            Message::ToggleFooterBtn2Alt => {
+                self.footer_btn2_alt = !self.footer_btn2_alt;
+                (Task::none(), None)
+            }
         }
     }
 
@@ -626,7 +662,7 @@ impl Sidebar {
         .width(Length::Shrink);
 
         let right_click_button =
-            mouse_area(base).on_right_press(Message::SendTranslatedEnglish);
+            mouse_area(base).on_right_press(Message::ToggleFooterBtn0Alt);
 
         #[derive(Debug, Clone, Copy)]
         enum PaneMenu {
@@ -694,6 +730,377 @@ impl Sidebar {
         .into()
     }
 
+    fn footer_action_bar<'a>(
+        &self,
+        config: &'a Config,
+        models: &'a model::Manager,
+        file_transfers: &'a file_transfer::Manager,
+        version: &'a Version,
+        theme: &'a Theme,
+        show_muted_buffers: bool,
+        is_horizontal: bool,
+    ) -> Element<'a, Message> {
+        let terminal = super::terminal_skin_enabled();
+        let line_skin = super::line_skin_enabled();
+        let notif_on = super::load_dm_toast_enabled()
+            || super::load_highlight_toast_enabled();
+        let bubble_style_on = matches!(
+            config.buffer.nickname.alignment,
+            data::buffer::Alignment::Top
+        );
+        let nick_btn_on = super::load_graphical_nick_button();
+
+        let input_font_size =
+            config.font.size.map_or(theme::TEXT_SIZE, f32::from);
+        let nicklist_width = config
+            .buffer
+            .channel
+            .nicklist
+            .width
+            .unwrap_or(228.0)
+            .max(228.0);
+        let tri_w = ((nicklist_width - 8.0) / 3.0).max(28.0);
+        let bar_h = (input_font_size * 1.2 + 21.0).round();
+
+        let btn1_icon: Element<'a, Message> = if self.footer_btn1_alt {
+            text("\u{1F4AC}\u{FE0E}")
+                .size(16)
+                .line_height(LineHeight::Relative(1.0))
+                .font(font::PRIMARY.clone())
+                .style(theme::text::secondary)
+                .into()
+        } else {
+            icon::highlights()
+                .width(16)
+                .height(16)
+                .style(theme::text::secondary)
+                .into()
+        };
+        let btn1_msg = if self.footer_btn1_alt {
+            Message::CycleMessageStyle
+        } else {
+            Message::ToggleSystemNotifications
+        };
+        let btn1_active = if self.footer_btn1_alt {
+            bubble_style_on
+        } else {
+            notif_on
+        };
+
+        let btn2_icon: Element<'a, Message> = if self.footer_btn2_alt {
+            icon::people()
+                .size(16)
+                .style(theme::text::secondary)
+                .into()
+        } else {
+            icon::quit()
+                .width(16)
+                .height(16)
+                .style(theme::text::secondary)
+                .into()
+        };
+        let btn2_msg = if self.footer_btn2_alt {
+            Message::ToggleInputNick
+        } else {
+            Message::CloseFocusedBuffer
+        };
+        let btn2_active = self.footer_btn2_alt && nick_btn_on;
+
+        if is_horizontal {
+            let tri_btn = |icon_el: Element<'a, Message>,
+                           left_msg: Message,
+                           right_msg: Message,
+                           is_on: bool|
+             -> Element<'a, Message> {
+                let b = button(
+                    container(icon_el)
+                        .width(Length::Fill)
+                        .height(Length::Fixed(bar_h))
+                        .align_x(Alignment::Center)
+                        .align_y(Alignment::Center),
+                )
+                .width(Length::Fixed(tri_w))
+                .height(Length::Shrink)
+                .padding(0)
+                .style(move |theme: &Theme, status| {
+                    let base = theme::container::buffer_text_input(theme);
+                    let hovered = matches!(
+                        status,
+                        button::Status::Hovered | button::Status::Pressed
+                    );
+                    let bubble_color =
+                        theme.styles().buffer.background_text_input;
+                    let show_white = is_on || hovered;
+                    button::Style {
+                        background: if terminal {
+                            Some(super::terminal_background().into())
+                        } else if line_skin {
+                            Some(theme.styles().general.background.into())
+                        } else {
+                            base.background
+                        },
+                        text_color: theme.styles().text.primary.color,
+                        border: Border {
+                            radius: if terminal {
+                                0.0.into()
+                            } else {
+                                10.0.into()
+                            },
+                            width: if show_white || line_skin || terminal {
+                                1.5
+                            } else {
+                                0.0
+                            },
+                            color: if show_white {
+                                iced::Color::WHITE
+                            } else if terminal {
+                                super::terminal_rule()
+                            } else if line_skin {
+                                bubble_color
+                            } else {
+                                iced::Color::TRANSPARENT
+                            },
+                        },
+                        shadow: iced::Shadow::default(),
+                        ..Default::default()
+                    }
+                })
+                .on_press(left_msg);
+
+                mouse_area(b)
+                    .interaction(mouse::Interaction::Pointer)
+                    .on_right_press(right_msg)
+                    .into()
+            };
+
+            let btn0_el: Element<'a, Message> = if self.footer_btn0_alt {
+                tri_btn(
+                    icon::plus()
+                        .size(16)
+                        .style(theme::text::secondary)
+                        .into(),
+                    Message::OpenAddServer,
+                    Message::ToggleFooterBtn0Alt,
+                    false,
+                )
+            } else if config.sidebar.user_menu.enabled {
+                let menu_box = container(self.user_menu_button(
+                    config,
+                    models,
+                    file_transfers,
+                    version,
+                    theme,
+                    show_muted_buffers,
+                ))
+                .width(Length::Fixed(tri_w))
+                .height(Length::Fixed(bar_h))
+                .align_x(Alignment::Center)
+                .align_y(Alignment::Center)
+                .style(move |theme: &Theme| {
+                    let base = theme::container::buffer_text_input(theme);
+                    let bubble_color =
+                        theme.styles().buffer.background_text_input;
+                    container::Style {
+                        background: if terminal {
+                            Some(super::terminal_background().into())
+                        } else if line_skin {
+                            Some(theme.styles().general.background.into())
+                        } else {
+                            base.background
+                        },
+                        border: Border {
+                            radius: if terminal {
+                                0.0.into()
+                            } else {
+                                10.0.into()
+                            },
+                            width: if line_skin || terminal {
+                                1.5
+                            } else {
+                                0.0
+                            },
+                            color: if terminal {
+                                super::terminal_rule()
+                            } else if line_skin {
+                                bubble_color
+                            } else {
+                                iced::Color::TRANSPARENT
+                            },
+                        },
+                        ..Default::default()
+                    }
+                });
+                mouse_area(menu_box)
+                    .on_right_press(Message::ToggleFooterBtn0Alt)
+                    .into()
+            } else {
+                Space::new().width(0).height(0).into()
+            };
+
+            return row![
+                btn0_el,
+                tri_btn(
+                    btn1_icon,
+                    btn1_msg,
+                    Message::ToggleFooterBtn1Alt,
+                    btn1_active,
+                ),
+                tri_btn(
+                    btn2_icon,
+                    btn2_msg,
+                    Message::ToggleFooterBtn2Alt,
+                    btn2_active,
+                ),
+            ]
+            .spacing(4)
+            .align_y(Alignment::Center)
+            .into();
+        }
+
+        let action_btn = |icon_el: Element<'a, Message>,
+                          left_msg: Message,
+                          right_msg: Message,
+                          is_on: bool|
+         -> Element<'a, Message> {
+            let b = button(
+                container(icon_el)
+                    .width(Length::Fill)
+                    .height(Length::Fixed(bar_h))
+                    .align_x(Alignment::Center)
+                    .align_y(Alignment::Center),
+            )
+            .width(Length::FillPortion(1))
+            .height(Length::Shrink)
+            .padding(0)
+            .style(move |theme: &Theme, status| {
+                let base = theme::container::buffer_text_input(theme);
+                let hovered = matches!(
+                    status,
+                    button::Status::Hovered | button::Status::Pressed
+                );
+                let bubble_color =
+                    theme.styles().buffer.background_text_input;
+                let show_white = is_on || hovered;
+                button::Style {
+                    background: if terminal {
+                        Some(super::terminal_background().into())
+                    } else if line_skin {
+                        Some(theme.styles().general.background.into())
+                    } else {
+                        base.background
+                    },
+                    text_color: theme.styles().text.primary.color,
+                    border: Border {
+                        radius: if terminal {
+                            0.0.into()
+                        } else {
+                            10.0.into()
+                        },
+                        width: if show_white || line_skin || terminal {
+                            1.5
+                        } else {
+                            0.0
+                        },
+                        color: if show_white {
+                            iced::Color::WHITE
+                        } else if terminal {
+                            super::terminal_rule()
+                        } else if line_skin {
+                            bubble_color
+                        } else {
+                            iced::Color::TRANSPARENT
+                        },
+                    },
+                    shadow: iced::Shadow::default(),
+                    ..Default::default()
+                }
+            })
+            .on_press(left_msg);
+
+            mouse_area(b)
+                .interaction(mouse::Interaction::Pointer)
+                .on_right_press(right_msg)
+                .into()
+        };
+
+        let menu_el: Element<'a, Message> = if self.footer_btn0_alt {
+            action_btn(
+                icon::plus().size(16).style(theme::text::secondary).into(),
+                Message::OpenAddServer,
+                Message::ToggleFooterBtn0Alt,
+                false,
+            )
+        } else if config.sidebar.user_menu.enabled {
+            let menu_box = container(self.user_menu_button(
+                config,
+                models,
+                file_transfers,
+                version,
+                theme,
+                show_muted_buffers,
+            ))
+            .width(Length::FillPortion(1))
+            .height(Length::Fixed(bar_h))
+            .align_x(Alignment::Center)
+            .align_y(Alignment::Center)
+            .style(move |theme: &Theme| {
+                let base = theme::container::buffer_text_input(theme);
+                let bubble_color =
+                    theme.styles().buffer.background_text_input;
+                container::Style {
+                    background: if terminal {
+                        Some(super::terminal_background().into())
+                    } else if line_skin {
+                        Some(theme.styles().general.background.into())
+                    } else {
+                        base.background
+                    },
+                    border: Border {
+                        radius: if terminal {
+                            0.0.into()
+                        } else {
+                            10.0.into()
+                        },
+                        width: if line_skin || terminal { 1.5 } else { 0.0 },
+                        color: if terminal {
+                            super::terminal_rule()
+                        } else if line_skin {
+                            bubble_color
+                        } else {
+                            iced::Color::TRANSPARENT
+                        },
+                    },
+                    ..Default::default()
+                }
+            });
+            mouse_area(menu_box)
+                .on_right_press(Message::ToggleFooterBtn0Alt)
+                .into()
+        } else {
+            Space::new().width(0).height(0).into()
+        };
+
+        row![
+            menu_el,
+            action_btn(
+                btn1_icon,
+                btn1_msg,
+                Message::ToggleFooterBtn1Alt,
+                btn1_active,
+            ),
+            action_btn(
+                btn2_icon,
+                btn2_msg,
+                Message::ToggleFooterBtn2Alt,
+                btn2_active,
+            ),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .width(Length::Fill)
+        .into()
+    }
+
     pub fn view<'a>(
         &'a self,
         servers: &server::Map,
@@ -712,6 +1119,10 @@ impl Sidebar {
             return None;
         }
 
+        let terminal = super::terminal_skin_enabled();
+        let line_skin = super::line_skin_enabled();
+        let is_horizontal = config.sidebar.position.is_horizontal();
+
         let is_config_editor_focused =
             panes.iter_visible().any(|(window_id, pane, state)| {
                 Focus {
@@ -723,17 +1134,15 @@ impl Sidebar {
             });
 
         let content = |width| {
-            let user_menu_button =
-                config.sidebar.user_menu.enabled.then(|| {
-                    self.user_menu_button(
-                        config,
-                        models,
-                        file_transfers,
-                        version,
-                        theme,
-                        show_muted_buffers,
-                    )
-                });
+            let footer_bar = self.footer_action_bar(
+                config,
+                models,
+                file_transfers,
+                version,
+                theme,
+                show_muted_buffers,
+                is_horizontal,
+            );
 
             let save_config_button: Option<Element<'a, Message>> =
                 is_config_editor_focused.then(|| {
@@ -767,17 +1176,15 @@ impl Sidebar {
 
             let mut buffers = vec![];
 
-            if config.sidebar.position.is_horizontal() {
+            if is_horizontal {
                 buffers.push(space::horizontal().width(4).into());
             }
 
             for (index, sidebar_buffer_group) in
                 sidebar_buffer_groups.into_iter().enumerate()
             {
-                // Separator between servers and between servers and
-                // internal buffers
                 if index > 0 {
-                    if config.sidebar.position.is_horizontal() {
+                    if is_horizontal {
                         buffers.push(
                             space::horizontal()
                                 .width(config.sidebar.spacing.server)
@@ -863,6 +1270,34 @@ impl Sidebar {
                 }
             }
 
+            let bubble_style = move |theme: &Theme| {
+                if terminal {
+                    container::Style {
+                        background: Some(
+                            super::terminal_background().into(),
+                        ),
+                        border: Border {
+                            color: super::terminal_rule(),
+                            width: 1.5,
+                            radius: 0.0.into(),
+                        },
+                        ..Default::default()
+                    }
+                } else {
+                    let mut st = theme::container::buffer_text_input(theme);
+                    if line_skin {
+                        st.background =
+                            Some(theme.styles().general.background.into());
+                    }
+                    st.border = Border {
+                        radius: 10.0.into(),
+                        width: 1.5,
+                        color: theme.styles().buffer.background_text_input,
+                    };
+                    st
+                }
+            };
+
             match config.sidebar.position {
                 sidebar::Position::Left | sidebar::Position::Right => {
                     let column_padding = if matches!(
@@ -874,7 +1309,6 @@ impl Sidebar {
                         padding::left(2)
                     };
 
-                    // Add buffers to a column.
                     let buffers = column![
                         Scrollable::new(
                             Column::with_children(buffers)
@@ -897,17 +1331,25 @@ impl Sidebar {
                         .smooth_scroll(config.runtime.smooth_scrolling)
                     ];
 
-                    // Wrap buffers in a column with save_config_button and user_menu_button
-                    let content =
-                        column![container(buffers).height(Length::Fill)]
-                            .extend(save_config_button)
-                            .push(user_menu_button)
-                            .spacing(4);
+                    let list_bubble = container(buffers)
+                        .width(width)
+                        .height(Length::Fill)
+                        .padding(padding::vertical(6).horizontal(6))
+                        .style(bubble_style);
+
+                    let content = column![list_bubble]
+                        .extend(save_config_button)
+                        .push(container(footer_bar).width(width))
+                        .width(width)
+                        .spacing(8);
 
                     container(content)
                 }
                 sidebar::Position::Top | sidebar::Position::Bottom => {
-                    // Add buffers to a row.
+                    let input_font_size =
+                        config.font.size.map_or(theme::TEXT_SIZE, f32::from);
+                    let bar_h = (input_font_size * 1.2 + 21.0).round();
+
                     let buffers = row![
                         Scrollable::new(
                             Row::with_children(buffers)
@@ -930,11 +1372,17 @@ impl Sidebar {
                         .smooth_scroll(config.runtime.smooth_scrolling)
                     ];
 
-                    // Wrap buffers in a row with save_config_button and user_menu_button
-                    let content = row![container(buffers).width(Length::Fill)]
+                    let list_bubble = container(buffers)
+                        .width(Length::Fill)
+                        .height(Length::Fixed(bar_h))
+                        .padding(padding::horizontal(8))
+                        .align_y(Alignment::Center)
+                        .style(bubble_style);
+
+                    let content = row![list_bubble]
                         .extend(save_config_button)
-                        .push(user_menu_button)
-                        .spacing(4)
+                        .push(footer_bar)
+                        .spacing(8)
                         .align_y(Alignment::Center);
 
                     container(content)
@@ -945,33 +1393,72 @@ impl Sidebar {
         let platform_specific_padding =
             platform_specific::sidebar_padding(config);
 
-        let padding = match config.sidebar.position {
-            sidebar::Position::Left => {
-                padding::top(8 + platform_specific_padding)
-                    .bottom(6)
-                    .left(6)
-            }
-            sidebar::Position::Right => {
-                padding::top(8 + platform_specific_padding)
-                    .bottom(6)
-                    .right(6)
-            }
-            sidebar::Position::Top => {
-                padding::top(8 + platform_specific_padding)
-                    .left(8)
-                    .right(14)
-            }
+        let outer_padding = match config.sidebar.position {
+            sidebar::Position::Left => padding::top(8 + platform_specific_padding)
+                .bottom(8)
+                .left(8)
+                .right(0),
+            sidebar::Position::Right => padding::top(8 + platform_specific_padding)
+                .bottom(8)
+                .right(8)
+                .left(0),
+            sidebar::Position::Top => padding::top(8 + platform_specific_padding)
+                .left(8)
+                .right(8)
+                .bottom(0),
             sidebar::Position::Bottom => padding::bottom(8)
-                .left(12)
-                .right(14)
+                .left(8)
+                .right(8)
                 .top(platform_specific_padding),
         };
 
-        let content = if config.sidebar.position.is_horizontal() {
+        let pos = config.sidebar.position;
+        let bg_style = move |theme: &Theme| {
+            let r = if terminal { 0.0 } else { 24.0 };
+            let radius = match pos {
+                sidebar::Position::Left => iced::border::Radius {
+                    top_left: r,
+                    bottom_left: r,
+                    top_right: 0.0,
+                    bottom_right: 0.0,
+                },
+                sidebar::Position::Right => iced::border::Radius {
+                    top_left: 0.0,
+                    bottom_left: 0.0,
+                    top_right: r,
+                    bottom_right: r,
+                },
+                sidebar::Position::Top => iced::border::Radius {
+                    top_left: r,
+                    top_right: r,
+                    bottom_left: 0.0,
+                    bottom_right: 0.0,
+                },
+                sidebar::Position::Bottom => iced::border::Radius {
+                    top_left: 0.0,
+                    top_right: 0.0,
+                    bottom_left: r,
+                    bottom_right: r,
+                },
+            };
+            container::Style {
+                background: Some(theme.styles().general.background.into()),
+                border: Border {
+                    radius,
+                    ..Default::default()
+                },
+                ..Default::default()
+            }
+        };
+
+        let content = if is_horizontal {
             container(
-                content(Length::Shrink).width(Length::Fill).padding(padding),
+                content(Length::Shrink)
+                    .width(Length::Fill)
+                    .padding(outer_padding),
             )
             .height(Length::Shrink)
+            .style(bg_style)
         } else {
             let first_pass = content(Length::Shrink);
             let second_pass = content(Length::Fill);
@@ -981,7 +1468,8 @@ impl Sidebar {
                     config.sidebar.max_width.map_or(f32::INFINITY, f32::from),
                 ))
                 .height(Length::Fill)
-                .padding(padding)
+                .padding(outer_padding)
+                .style(bg_style)
         };
 
         Some(content.into())
@@ -1277,6 +1765,12 @@ struct UpstreamButtonContext<'a> {
     typing_animation: Option<&'a typing::Animation>,
 }
 
+fn sidebar_white_title_style(_theme: &Theme) -> iced::widget::text::Style {
+    iced::widget::text::Style {
+        color: Some(iced::Color::WHITE),
+    }
+}
+
 fn unread_title_style(_theme: &Theme) -> iced::widget::text::Style {
     iced::widget::text::Style {
         // Amarillo (#a68c44) para mensajes nuevos
@@ -1321,7 +1815,7 @@ fn upstream_buffer_title<'a>(
                     text(server.name.to_string())
                         .line_height(LineHeight::Relative(1.0))
                         .size(font_size)
-                        .style(theme::text::secondary)
+                        .style(sidebar_white_title_style)
                         .font_maybe(title_font)
                         .wrapping(Wrapping::None)
                         .ellipsis(Ellipsis::End)
@@ -1458,17 +1952,8 @@ fn upstream_buffer_button<'a>(
         highlight_title_style
     } else if is_unfocused && *has_unread {
         unread_title_style
-    } else if let ConnectionStatus::Disconnected { connecting, .. } =
-        &connection_status
-        && !*connecting
-    {
-        if matches!(&buffer, buffer::Upstream::Server(_)) {
-            theme::text::error
-        } else {
-            theme::text::secondary
-        }
     } else {
-        theme::text::primary
+        sidebar_white_title_style
     };
 
     let buffer_title_font = theme::font_style::primary(theme).map(font::get);

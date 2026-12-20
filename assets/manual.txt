@@ -1,121 +1,173 @@
-- - - - - - - -
+
+Botones (con Inbox vacia)
+-------------------------------
+*.clic izquierdo / clic derecho
+1.selector de emojis / compartir
+2.lista de usuarios / buscar
+3.lista de servidores y salas / configuracion
+
 Enviar
-- - - - - - - -
-1.clic izquierdo
-a.envia contenido al chat
-b.sostenido = cambia entre ingles y español
+-------
+1.clic izquierdo = sostenido cambia entre español e ingles
 2.clic central = elimina el contenido del area de chat
 3.clic derecho = envia como comentario (antepone /me)
-4.scroll y deslizar
-a.muestra (sin fijar) y ocultar el panel
-b.cambia entre emojis, usuarios y salas
-- - - - - - - - - - - - - - -
+4.scroll y deslizar = cambia sin fijar entre emojis, usuarios y salas
+
 Selector Emoji o emoticon
-- - - - - - - - - - - - - - -
-1.clic izquierdo
-a.muestra y oculta emojis o emoticons
-b.sostenido = cambia entre emojis y emoticons
-2.clic central = muestra y oculta listas de usuarios y salas
-3.clic derecho = envia archivo
-- - - - - - - - - - -
+--------------------------
+1.clic izquierdo = sostenido cambia entre emojis y emoticons
+2.clic central = cambia entre usuarios y salas
+3.clic derecho = compartir
+
 Emoji o emoticon
-- - - - - - - - - - -
-1.clic izquierdo = elige
+-----------------
 2.clic central = elimina de recientes
-3.clic derecho
-a.en emoji o emoticon = fija panel para elegir mas de uno
-b.en categoria = muestra categoria recientes
-4.swipe y scroll cambia entre categorias
-- - - - - -
+3.clic derecho = elije varios y muestra recientes
+4.scroll y deslizar = cambia entre categorias
+
 usuarios
-- - - - - -
-1.clic izquierdo = enviar mensaje privado y sostenido citar o responder
-2.clic central = ignorar y ocultar
-3.clic derecho = menu para enviar archivo y quitar ignorar
-- - - - - -
+---------
+1.clic izquierdo = enviar privado y sostenido responde
+2.clic central = ignorar
+3.clic derecho = menu
+
 caja
-- - - - - -
+-----
 1.clic izquierdo = sostenido y doble para seleccionar y copiar
-2.clic central = pegar
-3.clic derecho = pegar
+2.clic central = pegar (si es archivo lo comparte)
+3.clic derecho = compartir
 4.scroll y deslizar = muestra historial y remover contenido
-- - - - - -
+
 Mensaje
-- - - - - -
+--------
 1.clic izquierdo = sostenido y doble para seleccionar y copiar
 2.clic central = ocultar
 3.clic derecho = traducir
-- - - - - - - - - - - - - - -
+
 lista servidores y salas
-- - - - - - - - - - - - - - -
-1.clic izquierdo = abrir
-2.clic central = salir y ocultar
-3.clic derecho = menu para conectar, desconectar, salas y remover contenido
-- - - - - - - - -
+-------------------------
+2.clic central = cerrar
+3.clic derecho = menu
+
 configuracion
-- - - - - - - - -
-1.agregar, editar o eliminar servidores
-2.aceptar y rechazar mensajes privados
-3.cambiar estilos y colores de la aplicacion
-4.mostrar iconos y reacciones en los usuarios y mensajes
+--------------
+1.Borde fino = Usar fondo trasparente con linea en contorno 
+2.Salas recientes = caja de ingreso de texto vacia muestra salas recientes
+3.Mosaico = ventanas superpuestas o bloques sin solaparce
+4.Apodo = sobrenombre para el usuario en un chat
+5.Escala = tamaño de la aplicacion
+6.Temas = distribución de los colores
+7.Fondo = color o imagen para el chat
+8.Fuentes = tipos de letra
+9.Ignorados = usuarios ocultos
+10.Vistas previas = resumen de los enlaces
+11.Escribiendo = aviso simbolico de futuro mensaje
+12.Insignias = signos para diferenciar los tipos de usuarios
+13.Reaccion = emoticons en mensajes ajenos
+14.Traducir = español o ingles en mensajes recibidos
+15.Notificaciones
+a.Sistema = entradas, salidas, expulsiones, cambios de estado o apodo
+b.Privado = mensaje emergente en sistema operativo al recibir un mensaje privado
+c.Mencion = mensaje emergente en sistema operativo al ser nombrado por otro usuario
+16.Estilos = mensajes en burbujas o lineales
+17.Mensajes privados = aceptar, rechazar, bloquear o ignorar al recibirlos
+18.Configuración = edición del archivo config.toml 
+19.Registros = información sobre funcionamiento de la aplicacion
+20.Tema de sala = informacion sobre la sala enfocada
+21.Botones = burbuja donde se ubican los botones cerrar, maximizar, minimizar
+22.Panel = zona donde se ven los emojis o emoticons y listas de usuarios y servidores o salas
+23.Entrada = Caja de ingreso de texto para enviar al area de chat
+24.Barra de titulo = area designada por el sistema operativo para el borde superior de la ventana
+25.Emojis = ubicacion del selector de emojis o emoticons
+26.Enviar = ubicacion del boton enviar contenido de la caja de ingreso de texto
+27.Idioma = español o ingles para la interfaz de la aplicacion
+28.Agregar servidor = elegir o editar servidores
+29.Manual de usuario = resumen de las opciones que ofrece la aplicacion
+    
 === EN ===
-- - - - - - - -
+
+Buttons (with empty Inbox)
+----------------------------
+*.left click / right click
+1.emoji picker/share
+2.user list/search
+3.list of servers and rooms / configuration
+
 Send
-- - - - - - - -
-1.left click
-a.sends content to chat
-b.hold = switches between English and Spanish
-2.middle click = clears chat area content
-3.right click = sends as action (prepends /me)
-4.scroll and swipe
-a.shows (unpinned) and hides panel
-b.switches between emojis, users and channels
-- - - - - - - - - - - - - - -
-Emoji or emoticon picker
-- - - - - - - - - - - - - - -
-1.left click
-a.shows and hides emojis or emoticons
-b.hold = switches between emojis and emoticons
-2.middle click = shows and hides user and channel lists
-3.right click = sends file
-- - - - - - - - - - -
+-------
+1.left click = hold switches between Spanish and English
+2.middle click = delete the content of the chat area
+3.right click = send as comment (prepend /me)
+4.scroll and swipe = seamlessly switch between emojis, users and rooms
+
+Emoji or emoticon selector
+--------------------------
+1.left click = hold switches between emojis and emoticons
+2.middle click = switch between users and rooms
+3.right click = share
+
 Emoji or emoticon
-- - - - - - - - - - -
-1.left click = picks item
-2.middle click = removes from recents
-3.right click
-a.on emoji or emoticon = pins panel to pick more than one
-b.on category = shows recents category
-4.swipe and scroll switches between categories
-- - - - - -
+-----------------
+2.middle click = delete from recent
+3.right click = choose several and show recent
+4.scroll and slide = switch between categories
+
 users
-- - - - - -
-1.left click = sends private message and hold quotes or replies
-2.middle click = ignores and hides
-3.right click = menu to send file and unignore
-- - - - - -
+---------
+1.left click = send private and held reply
+2.middle click = ignore
+3.right click = menu
+
 box
-- - - - - -
-1.left click = hold and double click to select and copy
-2.middle click = paste
-3.right click = paste
-4.scroll and swipe = shows history and removes content
-- - - - - -
+-----
+1.left click = hold and double to select and copy
+2.middle click = paste (if it is a file, share it)
+3.right click = share
+4.scroll and swipe = show history and remove content
+
 Message
-- - - - - -
-1.left click = hold and double click to select and copy
+--------
+1.left click = hold and double to select and copy
 2.middle click = hide
 3.right click = translate
-- - - - - - - - - - - - - - -
-servers and channels list
-- - - - - - - - - - - - - - -
-1.left click = open
-2.middle click = leave and hide
-3.right click = menu to connect, disconnect, channels and remove content
-- - - - - -
-settings
-- - - - - -
-1.add, edit or remove servers
-2.accept and reject private messages
-3.change app styles and colors
-4.show icons and reactions on users and messages
+
+list servers and rooms
+-------------------------
+2.middle click = close
+3.right click = menu
+
+configuration
+--------------
+1. Thin border = Uses a transparent background with an outline
+2. Recent rooms = The text input box displays recent rooms when empty
+3. Mosaic = Windows arranged in an overlapping or non-overlapping grid/block layout
+4. Nickname = An alias for a user within a chat
+5. Scale = The size of the application
+6. Themes = The color scheme/layout
+7. Background = A color or image for the chat
+8. Fonts = Typefaces
+9. Ignored = Users who have been hidden
+10. Previews = A summary of links
+11. Typing = A visual indicator that a message is being composed
+12. Badges = Symbols used to distinguish between different types of users
+13. Reactions = Emoticons applied to messages from others
+14. Translate = Translates received messages (e.g., into Spanish or English)
+15. Notifications
+a. System = Alerts for joins, leaves, kicks, or changes in status/nickname
+b. Private = An operating system pop-up notification when a private message is received
+c. Mention = An operating system pop-up notification when you are mentioned by another user
+16. Styles = Messages displayed in bubbles or as a linear list
+17. Private messages = Options to accept, decline, block, or ignore upon receipt
+18. Configuration = Editing the `config.toml` file
+19. Logs = Information regarding the application's operation
+20. Room theme = Information about the currently active room
+21. Buttons = A container for the close, maximize, and minimize buttons
+22. Panel = An area displaying emojis/emoticons, user lists, and servers or rooms
+23. Input = The text entry box for sending messages to the chat area
+24. Title bar = The area at the top of the window, designated by the operating system
+25. Emojis = The location of the emoji/emoticon picker
+26. Send = The location of the button used to send the content from the input box Text entry
+27. Language = Spanish or English for the application interface
+28. Add server = select or edit servers
+29. User manual = summary of the options offered by the application
+

@@ -37,7 +37,7 @@ pub fn buffer(theme: &Theme, _selected: bool) -> Style {
         background: Some(Background::Color(buffer.background)),
         border: Border {
             radius: if terminal { 0.0.into() } else { 10.0.into() },
-            width: if terminal { 0.0 } else { 1.0 },
+            width: 0.0,
             color: Color::TRANSPARENT,
         },
         ..Default::default()

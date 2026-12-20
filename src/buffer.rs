@@ -565,6 +565,9 @@ impl Buffer {
                         empty::Event::PanelSetting(ps) => {
                             Event::PanelSetting(ps)
                         }
+                        empty::Event::SaveAndReloadConfig => {
+                            Event::SaveAndReloadConfig
+                        }
                     }),
                 )
             }
@@ -601,6 +604,9 @@ impl Buffer {
 
                     channel::Event::ToggleUserList => Event::ToggleUserList,
                     channel::Event::PanelSetting(ps) => Event::PanelSetting(ps),
+                    channel::Event::SaveAndReloadConfig => {
+                        Event::SaveAndReloadConfig
+                    }
                     channel::Event::OpenQuery(srv, query) => {
                         Event::OpenQuery(srv, query)
                     }
@@ -696,6 +702,9 @@ impl Buffer {
                     }
                     server::Event::ToggleSidebar => Event::ToggleSidebar,
                     server::Event::PanelSetting(ps) => Event::PanelSetting(ps),
+                    server::Event::SaveAndReloadConfig => {
+                        Event::SaveAndReloadConfig
+                    }
                     server::Event::ContextMenu(event) => {
                         Event::ContextMenu(event)
                     }
@@ -790,6 +799,9 @@ impl Buffer {
                     }
                     query::Event::ToggleSidebar => Event::ToggleSidebar,
                     query::Event::PanelSetting(ps) => Event::PanelSetting(ps),
+                    query::Event::SaveAndReloadConfig => {
+                        Event::SaveAndReloadConfig
+                    }
                     query::Event::ContextMenu(event) => {
                         Event::ContextMenu(event)
                     }
@@ -1075,6 +1087,12 @@ impl Buffer {
                     logs::Event::DragWindow => Event::DragWindow,
                     logs::Event::PanelSetting(ps) => {
                         Event::PanelSetting(ps)
+                    }
+                    logs::Event::SaveAndReloadConfig => {
+                        Event::SaveAndReloadConfig
+                    }
+                    logs::Event::OpenServerStatus(server) => {
+                        Event::OpenServerStatus(server)
                     }
                 });
 

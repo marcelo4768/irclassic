@@ -18,7 +18,13 @@ pub fn prepare() {
 #[cfg(not(target_os = "macos"))]
 pub fn prepare() {}
 
-pub struct Toast(Notification);
+pub struct Toast {
+    notification: Notification,
+    #[cfg(target_os = "linux")]
+    fallback_summary: String,
+    #[cfg(target_os = "linux")]
+    fallback_body: String,
+}
 
 impl Toast {
     pub fn new(
@@ -32,6 +38,13 @@ impl Toast {
 
         notification.body(body);
 
+        #[cfg(not(target_os = "macos"))]
+        let formatted_summary = if let Some(subtitle) = subtitle {
+            format!("{title} ({subtitle})")
+        } else {
+            title.to_string()
+        };
+
         #[cfg(target_os = "macos")]
         {
             notification.summary(title);
@@ -41,34 +54,32 @@ impl Toast {
         }
         #[cfg(not(target_os = "macos"))]
         {
-            if let Some(subtitle) = subtitle {
-                notification.summary(&format!("{title} ({subtitle})"));
-            } else {
-                notification.summary(title);
-            }
-            notification.appname("Halloy");
+            notification.summary(&formatted_summary);
+            notification.appname("IRClassic");
             notification.icon(data::environment::APPLICATION_ID);
         }
         #[cfg(target_os = "linux")]
         {
-            // For GNOME 46+ setting the icon is not sufficient to show the icon
-            // in the body area of the notification; setting image_data or
-            // image_path is needed.
-            if let Some(logo) = image::load_from_memory_with_format(
-                include_bytes!("../../assets/logo.png"),
-                image::ImageFormat::Png,
-            )
-            .ok()
-            .and_then(|image| {
-                image.as_rgba8().and_then(|image| {
-                    notify_rust::Image::from_rgba(
-                        image.width().try_into().unwrap_or_default(),
-                        image.height().try_into().unwrap_or_default(),
-                        image.as_bytes().to_vec(),
-                    )
-                    .ok()
+            let is_cosmic = std::env::var("XDG_CURRENT_DESKTOP")
+                .is_ok_and(|d| d.to_ascii_lowercase().contains("cosmic"));
+
+            if !is_cosmic
+                && let Some(logo) = image::load_from_memory_with_format(
+                    include_bytes!("../../assets/logo.png"),
+                    image::ImageFormat::Png,
+                )
+                .ok()
+                .and_then(|image| {
+                    image.as_rgba8().and_then(|image| {
+                        notify_rust::Image::from_rgba(
+                            image.width().try_into().unwrap_or_default(),
+                            image.height().try_into().unwrap_or_default(),
+                            image.as_bytes().to_vec(),
+                        )
+                        .ok()
+                    })
                 })
-            }) {
+            {
                 notification.image_data(logo);
             }
         }
@@ -91,42 +102,44 @@ impl Toast {
             }
         }
 
-        Self(notification.finalize())
+        Self {
+            notification: notification.finalize(),
+            #[cfg(target_os = "linux")]
+            fallback_summary: formatted_summary,
+            #[cfg(target_os = "linux")]
+            fallback_body: body.to_string(),
+        }
     }
 
     #[cfg(target_os = "linux")]
     pub async fn show_and_wait_for_response(
         self,
-        default_action: NotificationAction,
+        _default_action: NotificationAction,
     ) -> Option<Action> {
-        let mut action = None;
+        let Self {
+            notification: _,
+            fallback_summary,
+            fallback_body,
+        } = self;
 
-        // When image_data is set, Notification::show/Notification::show_async
-        // will attempt to start a tokio runtime and panic.  This is a
-        // workaround for that behavior.
-        if let Ok(handle) = tokio::task::spawn_blocking(move || {
-            futures::executor::block_on(async { self.0.show_async().await })
-        })
-        .await
-        .ok()?
-        {
-            handle
-                .wait_for_action_async(|response: &NotificationResponse| {
-                    Toast::handle_response(
-                        response,
-                        default_action,
-                        &mut action,
-                    );
-                })
-                .await;
-        }
+        let _ = tokio::process::Command::new("notify-send")
+            .args([
+                "-a",
+                "IRClassic",
+                "-i",
+                data::environment::APPLICATION_ID,
+                &fallback_summary,
+                &fallback_body,
+            ])
+            .status()
+            .await;
 
-        action
+        None
     }
 
     #[cfg(not(target_os = "linux"))]
     pub fn show(self) {
-        if let Err(error) = self.0.show() {
+        if let Err(error) = self.notification.show() {
             log::error!("error showing toast: {error}");
         }
     }

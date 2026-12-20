@@ -1012,7 +1012,7 @@ impl Halloy {
                     };
 
                     let storage_update = storage::Update::Message(
-                        Some(server),
+                        Some(server.clone()),
                         message::Message::status(
                             Status::Error,
                             message::Target::Server,
@@ -1029,7 +1029,14 @@ impl Halloy {
                         &self.config,
                     );
 
-                    Task::none()
+                    dashboard
+                        .open_server_status(
+                            server,
+                            &mut self.clients,
+                            &mut self.storage,
+                            &self.config,
+                        )
+                        .map(Message::Dashboard)
                 }
                 stream::Update::Connected {
                     server,
@@ -1813,16 +1820,14 @@ impl Halloy {
                             }
                         }
                         storage::Event::Notification(server, notification) => {
-                            let is_blocked_pm = matches!(
-                                dashboard::load_allow_messages_mode(),
-                                dashboard::AllowMessagesMode::Block
-                            ) && matches!(
+                            let handled_directly = matches!(
                                 notification,
                                 Notification::DirectMessage { .. }
+                                    | Notification::Highlight { .. }
                             );
 
                             if matches!(self.screen, Screen::Dashboard(_))
-                                && !is_blocked_pm
+                                && !handled_directly
                             {
                                 self.notifications.notify(
                                     &self.config,
@@ -2540,40 +2545,74 @@ fn handle_client_events(
                 };
 
                 let filters = FilterChain::borrow(storage.get_filters());
-                let is_visible_user_msg =
-                    matches!(message.inner.source, message::Source::User(_))
-                        && !message.inner.is_ours()
-                        && !message.historical
-                        && kind.as_ref().is_none_or(|kind| {
-                            !filters
-                                .filter_message_of_kind(&message.inner, kind)
-                        });
+                let is_visible_user_msg = matches!(
+                    message.inner.source,
+                    message::Source::User(_) | message::Source::Action(Some(_))
+                ) && !message.inner.is_ours()
+                    && !message.historical
+                    && kind.as_ref().is_none_or(|kind| {
+                        !filters.filter_message_of_kind(&message.inner, kind)
+                    });
 
                 if let Screen::Dashboard(dashboard) = screen
                     && is_visible_user_msg
                 {
-                    if matches!(
+                    let is_query = matches!(
                         message.inner.target,
                         message::Target::Query { .. }
-                    ) && dashboard.side_menu.hidden
-                    {
+                    );
+
+                    if is_query && dashboard.side_menu.hidden {
                         dashboard.side_menu.has_unread_pm = true;
                     }
 
-                    if let Some(kind) = kind {
-                        let is_mention =
-                            clients.nickname(server).is_some_and(|nick| {
-                                message
-                                    .inner
-                                    .text()
-                                    .to_lowercase()
-                                    .contains(&nick.as_str().to_lowercase())
-                            }) || matches!(
-                                message.inner.target,
-                                message::Target::Query { .. }
-                            );
+                    let is_nick_mention =
+                        clients.nickname(server).is_some_and(|nick| {
+                            message
+                                .inner
+                                .text()
+                                .to_lowercase()
+                                .contains(&nick.as_str().to_lowercase())
+                        });
 
-                        if is_mention {
+                    if let Some(sender_user) = message.inner.user() {
+                        if is_query {
+                            notifications.notify(
+                                config,
+                                &Notification::DirectMessage {
+                                    user: sender_user.clone(),
+                                    casemapping,
+                                    message: message
+                                        .inner
+                                        .text()
+                                        .into_owned(),
+                                },
+                                server,
+                            );
+                        } else if is_nick_mention
+                            && let message::Target::Channel { channel } =
+                                &message.inner.target
+                        {
+                            notifications.notify(
+                                config,
+                                &Notification::Highlight {
+                                    user: sender_user.clone(),
+                                    channel: channel.clone(),
+                                    casemapping,
+                                    message: message
+                                        .inner
+                                        .text()
+                                        .into_owned(),
+                                    description: "highlighted you".to_string(),
+                                    sounds: vec![],
+                                },
+                                server,
+                            );
+                        }
+                    }
+
+                    if let Some(kind) = kind {
+                        if is_nick_mention || is_query {
                             dashboard.side_menu.highlight_buffers.insert(kind);
                         } else {
                             dashboard.side_menu.unread_buffers.insert(kind);

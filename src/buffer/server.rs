@@ -58,6 +58,7 @@ pub enum Event {
     SidebarAction(crate::screen::dashboard::sidebar::Message),
     ToggleSidebar,
     PanelSetting(super::right_panel::PanelSetting),
+    SaveAndReloadConfig,
     OpenServer(String),
     OpenServerStatus(data::server::Server),
     DisconnectServer(data::server::Server),
@@ -730,7 +731,32 @@ impl Server {
         config: &Config,
     ) -> (Task<Message>, Option<Event>) {
         match message {
-            Message::RightPanel(action) => match action {
+            Message::RightPanel(action) => {
+                let pending_name = self
+                    .right_panel
+                    .add_server_form
+                    .name
+                    .trim()
+                    .to_string();
+                if let Some(saved) =
+                    self.right_panel.handle_add_server_action(action.clone())
+                {
+                    if saved && !pending_name.is_empty() {
+                        let server = data::Server::from(
+                            std::sync::Arc::<str>::from(pending_name),
+                        );
+                        return (
+                            Task::none(),
+                            Some(Event::OpenServerStatus(server)),
+                        );
+                    }
+                    return if saved {
+                        (Task::none(), Some(Event::SaveAndReloadConfig))
+                    } else {
+                        (Task::none(), None)
+                    };
+                }
+                match action {
                 super::right_panel::Action::ToggleFullscreenWindow => {
                     (Task::none(), Some(Event::ToggleFullscreenWindow))
                 }
@@ -740,6 +766,10 @@ impl Server {
                         crate::screen::dashboard::sidebar::Message::Connect(srv),
                     )),
                 ),
+                super::right_panel::Action::EditServer(srv) => {
+                    self.right_panel.open_edit_server(&srv);
+                    (Task::none(), None)
+                }
                 super::right_panel::Action::DisconnectServer(srv) => {
                     (Task::none(), Some(Event::DisconnectServer(srv)))
                 }
@@ -761,6 +791,11 @@ impl Server {
                 super::right_panel::Action::Scrolled(scroll) => {
                     self.right_panel.viewport_height =
                         scroll.viewport.bounds.height;
+                    if self.right_panel.mode == super::right_panel::Mode::Config
+                    {
+                        self.right_panel.config_scroll_offset =
+                            scroll.viewport.absolute_offset();
+                    }
                     (Task::none(), None)
                 }
                 super::right_panel::Action::RemoveRecentEmoji(emoji) => {
@@ -863,31 +898,9 @@ impl Server {
                     storage.clear_model(history::Kind::from(upstream));
                     (Task::none(), None)
                 }
-                super::right_panel::Action::OpenChannelList(srv) => {
-                    let is_needed = clients
-                        .get_channel_discovery_manager(&srv)
-                        .is_none_or(
-                            data::channel_discovery::Manager::needs_fetch_or_refetch,
-                        );
-
-                    if is_needed {
-                        let cmd = data::command::Irc::List(None, None);
-                        let input = data::Input::from_command(
-                            buffer::Upstream::Server(srv.clone()),
-                            cmd,
-                        );
-                        if let Some(encoded) = input.encoded() {
-                            clients.send_from_buffer(
-                                &input.buffer,
-                                encoded,
-                                data::rate_limit::TokenPriority::User,
-                            );
-                        }
-                    }
-
-                    self.right_panel.channel_list_server = Some(srv);
+                super::right_panel::Action::OpenChannelList(_) => {
                     self.right_panel.mode =
-                        super::right_panel::Mode::ChannelList;
+                        super::right_panel::Mode::BuffersList;
                     self.right_panel.search.clear();
                     self.right_panel.search_focused = false;
                     (Task::none(), None)
@@ -935,10 +948,21 @@ impl Server {
             | super::right_panel::Action::MenuSaveAndReloadConfig => {
                 (Task::none(), None)
             }
+            super::right_panel::Action::AddServerMsg(_)
+            | super::right_panel::Action::SelectPresetServer(_)
+            | super::right_panel::Action::TogglePresets
+            | super::right_panel::Action::AddServerCancel => {
+                (Task::none(), None)
+            }
             super::right_panel::Action::PanelSetting(ps) => {
                 (Task::none(), Some(Event::PanelSetting(ps)))
             }
-        },
+            super::right_panel::Action::ToggleAppLang => {
+                crate::screen::dashboard::toggle_app_lang();
+                (Task::none(), None)
+            }
+                }
+            }
 
             Message::ScrollView(message) => {
                 let (command, event) = self.scroll_view.update(
@@ -1167,6 +1191,26 @@ impl Server {
                         }
                         self.right_panel.search.clear();
                         self.right_panel.search_focused = false;
+                        (Task::batch([command, self.focus()]), None)
+                    }
+                    Some(input_view::Event::OpenAddServer) => {
+                        if self.right_panel.mode
+                            == super::right_panel::Mode::AddServer
+                        {
+                            let _ = self
+                                .right_panel
+                                .handle_add_server_action(
+                                    super::right_panel::Action::AddServerCancel,
+                                );
+                        } else if self.right_panel.mode
+                            == super::right_panel::Mode::BuffersList
+                        {
+                            self.right_panel.mode =
+                                super::right_panel::Mode::AddServer;
+                            self.right_panel.opened_by_wheel = false;
+                            self.right_panel.search.clear();
+                            self.right_panel.search_focused = false;
+                        }
                         (Task::batch([command, self.focus()]), None)
                     }
                     Some(input_view::Event::FocusPanelSearch) => {

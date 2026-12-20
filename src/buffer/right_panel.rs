@@ -24,6 +24,7 @@ pub enum Mode {
     BuffersList,
     ChannelList,
     Config,
+    AddServer,
     Hidden,
 }
 
@@ -32,9 +33,10 @@ impl Mode {
         match self {
             Self::NickList => Self::Emojis,
             Self::Emojis => Self::BuffersList,
-            Self::BuffersList | Self::ChannelList | Self::Config => {
-                Self::NickList
-            }
+            Self::BuffersList
+            | Self::ChannelList
+            | Self::Config
+            | Self::AddServer => Self::NickList,
             Self::Hidden => Self::Emojis,
         }
     }
@@ -43,9 +45,10 @@ impl Mode {
         match self {
             Self::Hidden | Self::NickList => Self::Emojis,
             Self::Emojis => Self::BuffersList,
-            Self::BuffersList | Self::ChannelList | Self::Config => {
-                Self::Hidden
-            }
+            Self::BuffersList
+            | Self::ChannelList
+            | Self::Config
+            | Self::AddServer => Self::Hidden,
         }
     }
 }
@@ -68,6 +71,8 @@ pub enum PanelSetting {
     ToggleReactions,
     ToggleTranslate,
     ToggleServerMessages,
+    ToggleDmToast,
+    ToggleHighlightToast,
     ToggleBubbleStyle,
     CyclePrivateMessages,
     OpenConfigEditor,
@@ -79,11 +84,14 @@ pub enum PanelSetting {
     CycleTitleBar,
     CycleEmojis,
     CycleSend,
+    ToggleSidebarVisibility,
+    CycleSidebarOnlyPosition,
     ToggleAppLang,
     OpenAddServers,
     OpenUserManual,
 }
 
+#[allow(private_interfaces)]
 #[derive(Debug, Clone)]
 pub enum Action {
     ContextMenu(context_menu::Message),
@@ -109,8 +117,14 @@ pub enum Action {
     MenuSaveAndReloadConfig,
     PanelSetting(PanelSetting),
     ConnectServer(Server),
+    EditServer(Server),
     DisconnectServer(Server),
     RemoveServerFromPanel(Server),
+    AddServerMsg(crate::screen::dashboard::AddServerMsg),
+    SelectPresetServer(usize),
+    TogglePresets,
+    AddServerCancel,
+    ToggleAppLang,
 }
 
 #[derive(Debug, Clone)]
@@ -119,6 +133,7 @@ pub struct State {
     pub prev_mode: Mode,
     pub emoji_category: crate::emoji::Category,
     pub scroll_id: iced::widget::Id,
+    pub config_scroll_offset: scrollable::AbsoluteOffset,
     pub search_id: iced::widget::Id,
     pub search: String,
     pub search_focused: bool,
@@ -127,6 +142,8 @@ pub struct State {
     pub opened_by_wheel: bool,
     pub emoji_pinned: bool,
     pub show_recents_bar: bool,
+    pub presets_collapsed: bool,
+    pub(crate) add_server_form: crate::screen::dashboard::AddServerForm,
 }
 
 impl State {
@@ -136,6 +153,7 @@ impl State {
             prev_mode: default_mode,
             emoji_category: crate::emoji::Category::Recent,
             scroll_id: iced::widget::Id::unique(),
+            config_scroll_offset: scrollable::AbsoluteOffset::default(),
             search_id: iced::widget::Id::unique(),
             search: String::new(),
             search_focused: false,
@@ -144,6 +162,8 @@ impl State {
             opened_by_wheel: false,
             emoji_pinned: false,
             show_recents_bar: true,
+            presets_collapsed: true,
+            add_server_form: crate::screen::dashboard::AddServerForm::default(),
         }
     }
 
@@ -185,12 +205,18 @@ impl State {
                 (Mode::Emojis, true) => Mode::NickList,
                 (Mode::NickList, true) => Mode::BuffersList,
                 (
-                    Mode::BuffersList | Mode::ChannelList | Mode::Config,
+                    Mode::BuffersList
+                    | Mode::ChannelList
+                    | Mode::Config
+                    | Mode::AddServer,
                     true,
                 ) => Mode::Emojis,
                 (Mode::Emojis, false) => Mode::BuffersList,
                 (
-                    Mode::BuffersList | Mode::ChannelList | Mode::Config,
+                    Mode::BuffersList
+                    | Mode::ChannelList
+                    | Mode::Config
+                    | Mode::AddServer,
                     false,
                 ) => Mode::NickList,
                 (Mode::NickList, false) => Mode::Emojis,
@@ -230,6 +256,73 @@ impl State {
             self.search_focused = false;
         }
     }
+
+    pub fn open_edit_server(&mut self, srv: &Server) {
+        self.add_server_form =
+            crate::screen::dashboard::load_server_form_from_config(
+                srv.name.as_ref(),
+            )
+            .unwrap_or_else(|| crate::screen::dashboard::AddServerForm {
+                name: srv.name.to_string(),
+                ..Default::default()
+            });
+        self.search.clear();
+        self.search_focused = false;
+        self.mode = Mode::AddServer;
+    }
+
+    pub fn handle_add_server_action(&mut self, action: Action) -> Option<bool> {
+        use crate::screen::dashboard::{self as dash, AddServerMsg};
+        match action {
+            Action::AddServerCancel => {
+                self.add_server_form = dash::AddServerForm::default();
+                self.search.clear();
+                self.search_focused = false;
+                self.mode = Mode::BuffersList;
+                Some(false)
+            }
+            Action::AddServerMsg(AddServerMsg::Submit) => {
+                let has_channels = self
+                    .add_server_form
+                    .channels
+                    .split(',')
+                    .any(|c| !c.trim().trim_start_matches(['#', '&']).is_empty());
+                let valid_port =
+                    self.add_server_form.port.trim().parse::<u16>().is_ok();
+                if self.add_server_form.name.trim().is_empty()
+                    || self.add_server_form.server.trim().is_empty()
+                    || !valid_port
+                    || self.add_server_form.nickname.trim().is_empty()
+                    || !has_channels
+                {
+                    return Some(false);
+                }
+                let mut form = std::mem::take(&mut self.add_server_form);
+                form.autoconnect = true;
+                let saved = dash::append_server_to_config(&form).is_ok();
+                self.search.clear();
+                self.search_focused = false;
+                self.mode = Mode::BuffersList;
+                Some(saved)
+            }
+            Action::TogglePresets => {
+                self.presets_collapsed = !self.presets_collapsed;
+                Some(false)
+            }
+            Action::SelectPresetServer(idx) => {
+                if let Some(preset) = dash::load_preset_servers().into_iter().nth(idx) {
+                    self.add_server_form = preset;
+                }
+                self.presets_collapsed = true;
+                Some(false)
+            }
+            Action::AddServerMsg(msg) => {
+                self.add_server_form.apply_msg(msg);
+                Some(false)
+            }
+            _ => None,
+        }
+    }
 }
 
 pub enum ActiveContext<'a> {
@@ -256,6 +349,7 @@ pub enum ActiveContext<'a> {
 
 fn build_config_rows<'a>(
     state: &'a State,
+    sidebar: &'a Sidebar,
     query_lower: &str,
     inner_max_w: f32,
     font_size: f32,
@@ -338,8 +432,9 @@ fn build_config_rows<'a>(
             .on_press(Action::PanelSetting(act))
             .into()
     };
-    let mut push_section =
-        |title: &'static str,
+    let push_section =
+        |out: &mut Vec<Element<'a, Action>>,
+         title: &'static str,
          items: Vec<(&'static str, Option<String>, PanelSetting)>| {
             let filtered: Vec<_> = items
                 .into_iter()
@@ -401,7 +496,7 @@ fn build_config_rows<'a>(
             PanelSetting::ToggleLayoutTiling,
         ),
         (
-            "Nick",
+            dash::tr("Nick", "Apodo"),
             Some(
                 if dash::load_graphical_nick_button() {
                     "On"
@@ -431,7 +526,7 @@ fn build_config_rows<'a>(
         Some(if wp_is_on { "On" } else { "Off" }.into()),
         PanelSetting::CycleWallpaper,
     ));
-    push_section(dash::tr("Appearance", "Apariencia"), app_items);
+    push_section(&mut out, dash::tr("Appearance", "Apariencia"), app_items);
     let (_tr_on, rx_on) = dash::load_feature_flags();
     let badges_on = config.buffer.nickname.show_bot_icon
         || !matches!(
@@ -488,11 +583,6 @@ fn build_config_rows<'a>(
             Some(dash::load_translate_mode().label().into()),
             PanelSetting::ToggleTranslate,
         ),
-        (
-            dash::tr("Notifications", "Notificaciones"),
-            Some(dash::load_notificaciones_mode().label().into()),
-            PanelSetting::ToggleServerMessages,
-        ),
     ];
     let bubble = matches!(
         config.buffer.nickname.alignment,
@@ -508,7 +598,100 @@ fn build_config_rows<'a>(
         Some(dash::load_allow_messages_mode().label().into()),
         PanelSetting::CyclePrivateMessages,
     ));
-    push_section(dash::tr("Messages", "Mensajes"), msg_items);
+    push_section(&mut out, dash::tr("Messages", "Mensajes"), msg_items);
+
+    let notif_title = dash::tr("Notifications", "Notificaciones");
+    let notif_sub_items: [(&'static str, &'static str, PanelSetting); 3] = [
+        (
+            dash::tr("System", "Sistema"),
+            dash::load_notificaciones_mode().label(),
+            PanelSetting::ToggleServerMessages,
+        ),
+        (
+            dash::tr("Private", "Privado"),
+            if dash::load_dm_toast_enabled() { "On" } else { "Off" },
+            PanelSetting::ToggleDmToast,
+        ),
+        (
+            dash::tr("Mention", "Mención"),
+            if dash::load_highlight_toast_enabled() { "On" } else { "Off" },
+            PanelSetting::ToggleHighlightToast,
+        ),
+    ];
+    let notif_matches = query_lower.is_empty()
+        || notif_title.to_ascii_lowercase().contains(query_lower)
+        || notif_sub_items
+            .iter()
+            .any(|(lbl, _, _)| lbl.to_ascii_lowercase().contains(query_lower));
+    if notif_matches {
+        if !out.is_empty() {
+            out.push(Space::new().height(8).into());
+        }
+        let mut notif_col = column![
+            container(
+                text(notif_title)
+                    .size(font_size)
+                    .wrapping(iced::widget::text::Wrapping::None)
+                    .style(theme::text::primary)
+                    .font(font::PRIMARY.clone()),
+            )
+            .width(Length::Shrink.max(max_text_w))
+            .clip(true),
+        ]
+        .spacing(4)
+        .align_x(panel_align);
+
+        for (sub_lbl, sub_val, sub_act) in notif_sub_items {
+            let sub_row = mouse_area(
+                row![
+                    text(sub_lbl)
+                        .size(status_font_size)
+                        .style(theme::text::secondary)
+                        .font(font::PRIMARY.clone()),
+                    text(sub_val)
+                        .size(status_font_size)
+                        .style(move |_: &Theme| iced::widget::text::Style {
+                            color: Some(yellow),
+                        })
+                        .font(font::PRIMARY.clone()),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center),
+            )
+            .interaction(mouse::Interaction::Pointer)
+            .on_press(Action::PanelSetting(sub_act));
+            notif_col = notif_col.push(sub_row);
+        }
+
+        let notif_bubble = container(notif_col)
+            .width(Length::Shrink.max(inner_max_w))
+            .padding(padding::vertical(6).horizontal(8))
+            .style(move |theme: &Theme| {
+                if terminal {
+                    container::Style {
+                        border: Border {
+                            color: dash::terminal_rule(),
+                            width: 1.0,
+                            radius: 0.0.into(),
+                        },
+                        ..Default::default()
+                    }
+                } else if line_skin {
+                    let mut st = theme::container::buffer_text_input(theme);
+                    st.background =
+                        Some(theme.styles().general.background.into());
+                    st.border = Border {
+                        color: theme.styles().buffer.background_text_input,
+                        width: 1.5,
+                        radius: 10.0.into(),
+                    };
+                    st
+                } else {
+                    theme::container::buffer_text_input(theme)
+                }
+            });
+        out.push(notif_bubble.into());
+    }
     let sys_items = vec![
         (
             dash::tr("Settings", "Configuración"),
@@ -565,7 +748,7 @@ fn build_config_rows<'a>(
             PanelSetting::ToggleAppLang,
         ),
         (
-            dash::tr("Add Servers", "Añadir servidores"),
+            dash::tr("Add Server", "Agregar Servidor"),
             None,
             PanelSetting::OpenAddServers,
         ),
@@ -575,7 +758,323 @@ fn build_config_rows<'a>(
             PanelSetting::OpenUserManual,
         ),
     ];
-    push_section(dash::tr("Application", "Aplicación"), sys_items);
+    push_section(&mut out, dash::tr("Application", "Aplicación"), sys_items);
+
+    let sb_title = dash::tr("Side bar", "Barra lateral");
+    let sb_vis_lbl = if sidebar.hidden {
+        dash::tr("Hide", "Oculta")
+    } else {
+        dash::tr("Show", "Visible")
+    };
+    let sb_pos_lbl = match config.sidebar.position {
+        data::config::sidebar::Position::Left => dash::tr("Left", "Izquierda"),
+        data::config::sidebar::Position::Bottom => dash::tr("Down", "Abajo"),
+        data::config::sidebar::Position::Right => dash::tr("Right", "Derecha"),
+        data::config::sidebar::Position::Top => dash::tr("Top", "Arriba"),
+    };
+    let sb_matches = query_lower.is_empty()
+        || sb_title.to_ascii_lowercase().contains(query_lower)
+        || sb_vis_lbl.to_ascii_lowercase().contains(query_lower)
+        || sb_pos_lbl.to_ascii_lowercase().contains(query_lower);
+
+    if sb_matches {
+        if !out.is_empty() {
+            out.push(Space::new().height(8).into());
+        }
+        let sb_vis_btn = mouse_area(
+            text(sb_vis_lbl)
+                .size(status_font_size)
+                .style(move |_: &Theme| iced::widget::text::Style {
+                    color: Some(yellow),
+                })
+                .font(font::PRIMARY.clone()),
+        )
+        .interaction(mouse::Interaction::Pointer)
+        .on_press(Action::PanelSetting(PanelSetting::ToggleSidebarVisibility));
+
+        let sb_pos_btn = mouse_area(
+            text(sb_pos_lbl)
+                .size(status_font_size)
+                .style(move |_: &Theme| iced::widget::text::Style {
+                    color: Some(yellow),
+                })
+                .font(font::PRIMARY.clone()),
+        )
+        .interaction(mouse::Interaction::Pointer)
+        .on_press(Action::PanelSetting(PanelSetting::CycleSidebarOnlyPosition));
+
+        let sb_col = column![
+            container(
+                text(sb_title)
+                    .size(font_size)
+                    .wrapping(iced::widget::text::Wrapping::None)
+                    .style(theme::text::primary)
+                    .font(font::PRIMARY.clone()),
+            )
+            .width(Length::Shrink.max(max_text_w))
+            .clip(true),
+            sb_vis_btn,
+            sb_pos_btn,
+        ]
+        .spacing(4)
+        .align_x(panel_align);
+
+        let sb_bubble = container(sb_col)
+            .width(Length::Shrink.max(inner_max_w))
+            .padding(padding::vertical(6).horizontal(8))
+            .style(move |theme: &Theme| {
+                if terminal {
+                    container::Style {
+                        border: Border {
+                            color: dash::terminal_rule(),
+                            width: 1.0,
+                            radius: 0.0.into(),
+                        },
+                        ..Default::default()
+                    }
+                } else if line_skin {
+                    let mut st = theme::container::buffer_text_input(theme);
+                    st.background =
+                        Some(theme.styles().general.background.into());
+                    st.border = Border {
+                        color: theme.styles().buffer.background_text_input,
+                        width: 1.5,
+                        radius: 10.0.into(),
+                    };
+                    st
+                } else {
+                    theme::container::buffer_text_input(theme)
+                }
+            });
+        out.push(sb_bubble.into());
+    }
+
+    out
+}
+
+fn build_add_server_rows<'a>(
+    state: &'a State,
+    clients: &'a data::client::Map,
+    query_lower: &str,
+    inner_max_w: f32,
+    font_size: f32,
+    status_font_size: f32,
+    terminal: bool,
+    line_skin: bool,
+) -> Vec<Element<'a, Action>> {
+    use crate::screen::dashboard::{self as dash, AddServerMsg};
+    let form = &state.add_server_form;
+    let yellow = iced::Color::from_rgb8(0xa6, 0x8c, 0x44);
+    let bubble_style = move |theme: &Theme| {
+        if terminal {
+            container::Style {
+                border: Border {
+                    color: dash::terminal_rule(),
+                    width: 1.5,
+                    radius: 0.0.into(),
+                },
+                ..Default::default()
+            }
+        } else if line_skin {
+            let mut st = theme::container::buffer_text_input(theme);
+            st.background = Some(theme.styles().general.background.into());
+            st.border = Border {
+                color: theme.styles().buffer.background_text_input,
+                width: 1.5,
+                radius: 10.0.into(),
+            };
+            st
+        } else {
+            theme::container::buffer_text_input(theme)
+        }
+    };
+    let input_style =
+        move |theme: &Theme, status: iced::widget::text_input::Status| {
+            let active = matches!(
+                status,
+                iced::widget::text_input::Status::Hovered
+                    | iced::widget::text_input::Status::Focused { .. }
+            );
+            let mut st = theme::text_input::primary(theme, status);
+            st.background = theme.styles().general.background.into();
+            st.border = if terminal {
+                Border {
+                    color: if active {
+                        iced::Color::WHITE
+                    } else {
+                        dash::terminal_rule()
+                    },
+                    width: 1.5,
+                    radius: 0.0.into(),
+                }
+            } else {
+                Border {
+                    color: if active {
+                        iced::Color::WHITE
+                    } else {
+                        theme.styles().buffer.background_text_input
+                    },
+                    width: 1.5,
+                    radius: 10.0.into(),
+                }
+            };
+            st
+        };
+    let field_item = |id_key: &'static str, label: &'static str, val: &'a str, ph: &'static str, msg: fn(String) -> AddServerMsg| -> Element<'a, Action> {
+        let inp = text_input(ph, val)
+            .id(iced::widget::Id::new(id_key))
+            .on_input(move |v| Action::AddServerMsg(msg(v)))
+            .size(status_font_size)
+            .font(font::PRIMARY.clone().into())
+            .padding([6, 10])
+            .align_x(Alignment::End)
+            .width(Length::Fill)
+            .style(input_style);
+        let label_el = container(
+            text(label)
+                .size(font_size)
+                .style(theme::text::primary)
+                .font(font::PRIMARY.clone()),
+        )
+        .width(Length::Fill)
+        .align_x(Alignment::Start);
+        container(
+            column![label_el, inp]
+                .spacing(4)
+                .width(Length::Fill)
+                .align_x(Alignment::Start),
+        )
+        .width(Length::Fill)
+        .padding(padding::vertical(6).horizontal(8))
+        .align_x(Alignment::Start)
+        .style(bubble_style)
+        .into()
+    };
+    let toggle_item = |label: &'static str, on: bool, msg: AddServerMsg| -> Element<'a, Action> {
+        let b = container(row![
+            text(label)
+                .size(font_size)
+                .style(theme::text::primary)
+                .font(font::PRIMARY.clone()),
+            iced::widget::Space::new().width(Length::Fill),
+            text(if on { "On" } else { "Off" })
+                .size(status_font_size)
+                .style(move |_: &Theme| iced::widget::text::Style {
+                    color: Some(yellow),
+                })
+                .font(font::PRIMARY.clone()),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .width(Length::Fill))
+        .width(Length::Fill)
+        .padding(padding::vertical(6).horizontal(8))
+        .align_x(Alignment::Start)
+        .style(bubble_style);
+        mouse_area(b)
+            .interaction(mouse::Interaction::Pointer)
+            .on_press(Action::AddServerMsg(msg))
+            .into()
+    };
+    let lbl_name = dash::tr("Name", "Nombre");
+    let lbl_addr = dash::tr("Address", "Dirección");
+    let lbl_port = dash::tr("Port", "Puerto");
+    let lbl_autoconnect = dash::tr("AutoConnect", "Autoconectar");
+    let lbl_nick = dash::tr("Nick", "Apodo");
+    let lbl_channel = dash::tr("Channel", "Sala");
+    let lbl_delay = dash::tr("Delay", "Retraso");
+    let lbl_onconnect = dash::tr("OnConnect", "Al conectar");
+    let lbl_sasl_user = dash::tr("SASL Nick", "Usuario SASL");
+    let lbl_sasl_pass = dash::tr("SASL Pass", "Contraseña SASL");
+    let items: Vec<(&'static str, Element<'a, Action>)> = vec![
+        (lbl_name, field_item("add_srv_name", lbl_name, &form.name, "", AddServerMsg::Name)),
+        (lbl_addr, field_item("add_srv_addr", lbl_addr, &form.server, "", AddServerMsg::Server)),
+        (lbl_port, field_item("add_srv_port", lbl_port, &form.port, "", AddServerMsg::Port)),
+        (lbl_autoconnect, toggle_item(lbl_autoconnect, form.autoconnect, AddServerMsg::ToggleAutoconnect)),
+        ("TLS", toggle_item("TLS", form.use_tls, AddServerMsg::ToggleTls)),
+        ("WebSocket", toggle_item("WebSocket", form.websocket, AddServerMsg::ToggleWebsocket)),
+        (lbl_nick, field_item("add_srv_nick", lbl_nick, &form.nickname, "", AddServerMsg::Nickname)),
+        (lbl_channel, field_item("add_srv_chan", lbl_channel, &form.channels, "", AddServerMsg::Channels)),
+        (lbl_delay, field_item("add_srv_delay", lbl_delay, &form.delay, "", AddServerMsg::Delay)),
+        (lbl_onconnect, field_item("add_srv_onconn", lbl_onconnect, &form.post_command, "", AddServerMsg::PostCommand)),
+        (lbl_sasl_user, field_item("add_srv_sasl_u", lbl_sasl_user, &form.sasl_user, "", AddServerMsg::SaslUser)),
+        (lbl_sasl_pass, field_item("add_srv_sasl_p", lbl_sasl_pass, &form.sasl_pass, "", AddServerMsg::SaslPass)),
+    ];
+    let target_name = form.name.trim();
+    let is_already_connected = !target_name.is_empty()
+        && clients.servers().any(|s| {
+            s.name.as_ref() == target_name
+                && matches!(clients.status(s), data::client::Status::Connected)
+        });
+    let btn_label = if is_already_connected {
+        dash::tr("Save", "Guardar")
+    } else {
+        dash::tr("Connect", "Conectar")
+    };
+    let mk_submit_btn = || -> Element<'a, Action> {
+        let submit_bubble = container(
+            text(btn_label)
+                .size(font_size)
+                .font(font::PRIMARY.clone())
+                .style(theme::text::primary),
+        )
+        .width(Length::Fixed(inner_max_w))
+        .padding(padding::vertical(6).horizontal(8))
+        .align_x(Alignment::Center)
+        .style(bubble_style);
+        mouse_area(submit_bubble)
+            .interaction(mouse::Interaction::Pointer)
+            .on_press(Action::AddServerMsg(AddServerMsg::Submit))
+            .into()
+    };
+
+    let presets = dash::load_preset_servers();
+    let mut preset_rows: Vec<Element<'a, Action>> = Vec::new();
+    for (idx, preset) in presets.into_iter().enumerate() {
+        let row_el = container(
+            text(preset.name)
+                .size(font_size)
+                .font(font::PRIMARY.clone())
+                .style(theme::text::primary),
+        )
+        .width(Length::Fill)
+        .padding(padding::vertical(3).horizontal(4))
+        .align_x(Alignment::End);
+        preset_rows.push(
+            mouse_area(row_el)
+                .interaction(mouse::Interaction::Pointer)
+                .on_press(Action::SelectPresetServer(idx))
+                .into(),
+        );
+    }
+    let has_presets = !preset_rows.is_empty();
+    let presets_bubble = container(
+        Column::from_vec(preset_rows)
+            .spacing(2)
+            .width(Length::Fill)
+            .align_x(Alignment::End),
+    )
+    .width(Length::Fixed(inner_max_w))
+    .padding(padding::vertical(6).horizontal(8))
+    .align_x(Alignment::End)
+    .style(bubble_style);
+
+    let mut out: Vec<Element<'a, Action>> = vec![
+        Space::new().height(8).into(),
+        mk_submit_btn(),
+        Space::new().height(8).into(),
+    ];
+    if has_presets {
+        out.push(presets_bubble.into());
+        out.push(Space::new().height(8).into());
+    }
+    for (lbl, el) in items {
+        if query_lower.is_empty() || lbl.to_ascii_lowercase().contains(query_lower) {
+            out.push(Space::new().height(8).into());
+            out.push(el);
+        }
+    }
+    out.push(Space::new().height(8).into());
     out
 }
 
@@ -618,30 +1117,22 @@ pub fn view<'a>(
             .padding(0)
             .style(move |theme: &Theme, status| {
                 let hovered = matches!(status, button::Status::Hovered);
-                if line_skin {
-                    return button::Style {
-                        background: None,
-                        text_color: if hovered {
-                            iced::Color::from_rgb8(0xa6, 0x8c, 0x44)
-                        } else {
-                            theme.styles().text.primary.color
-                        },
-                        border: Border::default(),
-                        ..Default::default()
-                    };
-                }
                 let mut bg = theme.styles().general.background;
-                if hovered {
+                if hovered && !line_skin {
                     bg.a = 0.85;
                 }
                 button::Style {
-                    background: Some(bg.into()),
+                    background: if line_skin {
+                        None
+                    } else {
+                        Some(bg.into())
+                    },
                     text_color: theme.styles().text.primary.color,
                     border: Border {
                         radius: 16.0.into(),
                         width: if hovered { 1.5 } else { 0.0 },
                         color: if hovered {
-                            iced::Color::from_rgb8(0xa6, 0x8c, 0x44)
+                            iced::Color::WHITE
                         } else {
                             iced::Color::TRANSPARENT
                         },
@@ -661,20 +1152,79 @@ pub fn view<'a>(
     let max_btn = mouse_area(circle_btn("□", Action::MaximizeWindow))
         .on_right_press(Action::ToggleFullscreenWindow);
 
+    let is_empty_header = matches!(context, ActiveContext::Empty);
+    let lang_label = match crate::screen::dashboard::load_app_lang() {
+        crate::screen::dashboard::AppLang::Es => "ES",
+        crate::screen::dashboard::AppLang::En => "EN",
+    };
+    let lang_btn: Element<'a, Action> = button(
+        container(
+            text(lang_label)
+                .size(12)
+                .line_height(LineHeight::Relative(1.0))
+                .font(font::PRIMARY.clone())
+                .style(theme::text::primary),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center),
+    )
+    .width(32)
+    .height(32)
+    .padding(0)
+    .style(move |theme: &Theme, status| {
+        let hovered = matches!(status, button::Status::Hovered);
+        let mut bg = theme.styles().general.background;
+        if hovered && !line_skin {
+            bg.a = 0.85;
+        }
+        button::Style {
+            background: if line_skin {
+                None
+            } else {
+                Some(bg.into())
+            },
+            text_color: theme.styles().text.primary.color,
+            border: Border {
+                radius: 16.0.into(),
+                width: if hovered { 1.5 } else { 0.0 },
+                color: if hovered {
+                    iced::Color::WHITE
+                } else {
+                    iced::Color::TRANSPARENT
+                },
+            },
+            ..Default::default()
+        }
+    })
+    .on_press(Action::ToggleAppLang)
+    .into();
+
     let buttons_side = crate::screen::dashboard::load_buttons_side();
-    let header_row = match buttons_side {
-        crate::screen::dashboard::ButtonsSide::Right => row![
+    let header_row = if is_empty_header {
+        row![
+            lang_btn,
             drag_area,
             circle_btn("─", Action::MinimizeWindow),
             max_btn,
             circle_btn("✕", Action::CloseWindow),
-        ],
-        crate::screen::dashboard::ButtonsSide::Left => row![
-            circle_btn("✕", Action::CloseWindow),
-            max_btn,
-            circle_btn("─", Action::MinimizeWindow),
-            drag_area,
-        ],
+        ]
+    } else {
+        match buttons_side {
+            crate::screen::dashboard::ButtonsSide::Right => row![
+                drag_area,
+                circle_btn("─", Action::MinimizeWindow),
+                max_btn,
+                circle_btn("✕", Action::CloseWindow),
+            ],
+            crate::screen::dashboard::ButtonsSide::Left => row![
+                circle_btn("✕", Action::CloseWindow),
+                max_btn,
+                circle_btn("─", Action::MinimizeWindow),
+                drag_area,
+            ],
+        }
     }
     .spacing(5)
     .width(Length::Fill)
@@ -768,9 +1318,6 @@ pub fn view<'a>(
     );
     let panel_mode = state.mode;
     let opened_by_wheel = state.opened_by_wheel;
-    if panel_mode == Mode::Hidden {
-        return Space::new().width(0).height(0).into();
-    }
     if force_header_only {
         if buttons_off {
             return Space::new().width(0).height(0).into();
@@ -783,9 +1330,13 @@ pub fn view<'a>(
                 (Alignment::Start, padding::top(8).bottom(0).left(8).right(8))
             }
         };
+        let h_align = match context {
+            ActiveContext::Empty => Alignment::End,
+            _ => h_align,
+        };
         return container(
             container(header_box)
-                .width(Length::Fixed(width - 4.0 + 16.0))
+                .width(Length::Fixed(width + 16.0))
                 .height(Length::Shrink)
                 .padding(pad),
         )
@@ -793,6 +1344,9 @@ pub fn view<'a>(
         .height(Length::Shrink)
         .align_x(h_align)
         .into();
+    }
+    if panel_mode == Mode::Hidden {
+        return Space::new().width(0).height(0).into();
     }
 
     let font_size = config.font.size.map_or(theme::TEXT_SIZE, f32::from);
@@ -885,8 +1439,20 @@ pub fn view<'a>(
                             config,
                         );
 
+                        let nick_align =
+                            match crate::screen::dashboard::load_panel_side() {
+                                crate::screen::dashboard::ButtonsSide::Left => {
+                                    Alignment::Start
+                                }
+                                crate::screen::dashboard::ButtonsSide::Right => {
+                                    Alignment::End
+                                }
+                            };
                         let styled_box = container(
-                            container(nick_el).width(Length::Fill).clip(true),
+                            container(nick_el)
+                                .width(Length::Fill)
+                                .align_x(nick_align)
+                                .clip(true),
                         )
                         .width(Length::Fill)
                         .padding(padding::vertical(2).left(8).right(6))
@@ -1054,6 +1620,7 @@ layout, cursor, viewport,
                 #[derive(Debug, Clone, Copy)]
                 enum BufferEntryMenu {
                     Connect,
+                    Edit,
                     Disconnect,
                     ChannelList,
                     Ignore,
@@ -1070,6 +1637,7 @@ layout, cursor, viewport,
 
                 let srv_for_open = srv_upstream.clone();
                 let srv_for_conn = srv.clone();
+                let srv_for_edit = srv.clone();
                 let srv_for_disc = srv.clone();
                 let srv_for_list = srv.clone();
                 let srv_for_clear = srv_upstream.clone();
@@ -1078,11 +1646,14 @@ layout, cursor, viewport,
                 let srv_entries = if is_disconnected {
                     vec![
                         BufferEntryMenu::Connect,
+                        BufferEntryMenu::Edit,
                         BufferEntryMenu::Clear,
                         BufferEntryMenu::Close,
                     ]
                 } else {
                     vec![
+                        BufferEntryMenu::Connect,
+                        BufferEntryMenu::Edit,
                         BufferEntryMenu::Disconnect,
                         BufferEntryMenu::ChannelList,
                         BufferEntryMenu::Clear,
@@ -1106,6 +1677,13 @@ layout, cursor, viewport,
                                         "Conectar",
                                     ),
                                     Action::ConnectServer(srv_for_conn.clone()),
+                                ),
+                                BufferEntryMenu::Edit => (
+                                    crate::screen::dashboard::tr(
+                                        "Edit",
+                                        "Editar",
+                                    ),
+                                    Action::EditServer(srv_for_edit.clone()),
                                 ),
                                 BufferEntryMenu::Disconnect => (
                                     crate::screen::dashboard::tr(
@@ -1345,6 +1923,7 @@ layout, cursor, viewport,
                             ),
                             BufferEntryMenu::ChannelList
                             | BufferEntryMenu::Connect
+                            | BufferEntryMenu::Edit
                             | BufferEntryMenu::Disconnect => unreachable!(),
                         };
 
@@ -1410,6 +1989,7 @@ layout, cursor, viewport,
         }
         Mode::Config => build_config_rows(
             state,
+            sidebar,
             &query_lower,
             (width - 16.0).max(60.0),
             font_size,
@@ -1417,6 +1997,16 @@ layout, cursor, viewport,
             terminal,
             line_skin,
             config,
+        ),
+        Mode::AddServer => build_add_server_rows(
+            state,
+            clients,
+            &query_lower,
+            (width - 16.0).max(60.0),
+            font_size,
+            status_font_size,
+            terminal,
+            line_skin || matches!(context, ActiveContext::Empty),
         ),
         Mode::ChannelList => {
             if let Some(srv) = &state.channel_list_server {
@@ -1712,7 +2302,11 @@ layout, cursor, viewport,
                 Alignment::Start
             }),
     )
-    .id(state.scroll_id.clone())
+    .id(if is_config_mode {
+        iced::widget::Id::new("right_panel_config_scroll")
+    } else {
+        state.scroll_id.clone()
+    })
     .on_scroll(Action::Scrolled)
     .direction(scrollable::Direction::Vertical(vertical_scrollbar))
     .width(Length::Fill)
@@ -1983,37 +2577,46 @@ layout, cursor, viewport,
             )
             .into()
     });
-    let list_bubble = container(list_scroll)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .align_y(if anchor_bottom {
-            Alignment::End
-        } else if is_config_mode {
-            Alignment::Center
-        } else {
-            Alignment::Start
-        })
-        .padding(if terminal {
-            padding::top(4).bottom(0).horizontal(0)
-        } else {
-            padding::vertical(6).horizontal(8)
-        })
-        .style(move |theme: &Theme| {
-            if terminal {
-                container::Style::default()
-            } else if line_skin {
-                let mut st = theme::container::buffer_text_input(theme);
-                st.background = Some(theme.styles().general.background.into());
-                st.border = Border {
-                    radius: 10.0.into(),
-                    width: 1.5,
-                    color: theme.styles().buffer.background_text_input,
-                };
-                st
+    let is_empty_ctx = matches!(context, ActiveContext::Empty);
+    let empty_hide_list_bubble =
+        is_empty_ctx && state.mode == Mode::BuffersList && clients.is_empty();
+    let list_bubble: Element<'a, Action> = if empty_hide_list_bubble {
+        Space::new().width(0).height(0).into()
+    } else {
+        container(list_scroll)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_y(if anchor_bottom {
+                Alignment::End
+            } else if is_config_mode {
+                Alignment::Center
             } else {
-                theme::container::buffer_text_input(theme)
-            }
-        });
+                Alignment::Start
+            })
+            .padding(if terminal {
+                padding::top(4).bottom(0).horizontal(0)
+            } else {
+                padding::vertical(6).horizontal(8)
+            })
+            .style(move |theme: &Theme| {
+                if terminal {
+                    container::Style::default()
+                } else if line_skin || is_empty_ctx {
+                    let mut st = theme::container::buffer_text_input(theme);
+                    st.background =
+                        Some(theme.styles().general.background.into());
+                    st.border = Border {
+                        radius: 10.0.into(),
+                        width: 1.5,
+                        color: theme.styles().buffer.background_text_input,
+                    };
+                    st
+                } else {
+                    theme::container::buffer_text_input(theme)
+                }
+            })
+            .into()
+    };
 
     let users_placeholder = if !state.search_focused && state.search.is_empty()
     {
@@ -2065,15 +2668,44 @@ layout, cursor, viewport,
     .width(Length::Fill)
     .height(Length::Shrink);
 
-    let search_icon_el: Element<'a, Action> = container(
-        crate::icon::search()
-            .width(15)
-            .height(15)
-            .style(theme::text::secondary),
-    )
-    .padding(padding::right(2))
-    .align_y(Alignment::Center)
-    .into();
+    let search_icon_el: Element<'a, Action> = if state.search.is_empty() {
+        Space::new().width(0).height(0).into()
+    } else {
+        button(
+            container(
+                text("←")
+                    .size(13)
+                    .line_height(LineHeight::Relative(1.0))
+                    .style(theme::text::primary),
+            )
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(Alignment::Center)
+            .align_y(Alignment::Center),
+        )
+        .width(22)
+        .height(22)
+        .padding(0)
+        .style(move |theme: &Theme, status| {
+            let hovered = matches!(status, button::Status::Hovered);
+            button::Style {
+                background: Some(theme.styles().general.background.into()),
+                text_color: theme.styles().text.primary.color,
+                border: Border {
+                    radius: 11.0.into(),
+                    width: 1.5,
+                    color: if hovered {
+                        iced::Color::from_rgb8(0xa6, 0x8c, 0x44)
+                    } else {
+                        theme.styles().buffer.background_text_input
+                    },
+                },
+                ..Default::default()
+            }
+        })
+        .on_press(Action::SearchChanged(String::new()))
+        .into()
+    };
 
     let search_row = match crate::screen::dashboard::load_panel_side() {
         crate::screen::dashboard::ButtonsSide::Left => {
@@ -2140,7 +2772,7 @@ layout, cursor, viewport,
     };
 
     let search_box = decorate(search_container).update(
-        move |_: &mut (),
+        move |drag_start_y: &mut Option<f32>,
               inner: &mut Element<'a, Action>,
               tree: &mut iced::advanced::widget::Tree,
               event: &iced::Event,
@@ -2149,22 +2781,61 @@ layout, cursor, viewport,
               renderer: &crate::widget::Renderer,
               shell: &mut iced::advanced::Shell<'_, Action>,
               viewport: &iced::Rectangle| {
-            if let iced::Event::Mouse(iced::mouse::Event::ButtonPressed {
-                button: iced::mouse::Button::Left,
-                ..
-            }) = event
-            {
-                if cursor.is_over(layout.bounds()) {
-                    shell.publish(Action::FocusSearch);
-                } else if search_focused {
-                    shell.publish(Action::BlurSearch);
+            match event {
+                iced::Event::Mouse(iced::mouse::Event::ButtonPressed {
+                    button: iced::mouse::Button::Left,
+                    ..
+                }) => {
+                    if cursor.is_over(layout.bounds()) {
+                        *drag_start_y = cursor.position().map(|p| p.y);
+                        shell.publish(Action::FocusSearch);
+                    } else if search_focused {
+                        shell.publish(Action::BlurSearch);
+                    }
                 }
+                iced::Event::Mouse(iced::mouse::Event::CursorMoved {
+                    position,
+                }) => {
+                    if let Some(start_y) = *drag_start_y
+                        && position.y - start_y >= 28.0
+                    {
+                        *drag_start_y = None;
+                        shell.publish(Action::SearchChanged(String::new()));
+                    }
+                }
+                iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+                    iced::mouse::Button::Left,
+                )) => {
+                    *drag_start_y = None;
+                }
+                iced::Event::Mouse(iced::mouse::Event::WheelScrolled {
+                    delta,
+                }) => {
+                    let dy = match *delta {
+                        mouse::ScrollDelta::Lines { y, .. }
+                        | mouse::ScrollDelta::Pixels { y, .. } => y,
+                    };
+                    if dy < 0.0 && cursor.is_over(layout.bounds()) {
+                        shell.publish(Action::SearchChanged(String::new()));
+                    }
+                }
+                iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                    key:
+                        iced::keyboard::Key::Named(
+                            iced::keyboard::key::Named::ArrowDown,
+                        ),
+                    ..
+                }) if search_focused || cursor.is_over(layout.bounds()) => {
+                    shell.publish(Action::SearchChanged(String::new()));
+                }
+                _ => {}
             }
             inner
                 .as_widget_mut()
                 .update(tree, event, layout, cursor, renderer, shell, viewport);
         },
     );
+
 
     if terminal {
         let mut terminal_col = column![list_bubble]
@@ -2179,7 +2850,9 @@ layout, cursor, viewport,
                 | Mode::BuffersList
                 | Mode::ChannelList
                 | Mode::Emojis
-        ) {
+        ) && !(matches!(&context, ActiveContext::Empty)
+            && state.mode == Mode::BuffersList)
+        {
             terminal_col = terminal_col.push(search_box);
         }
 
@@ -2195,7 +2868,12 @@ layout, cursor, viewport,
         .width(Length::Fill)
         .height(Length::Fill);
 
-    let panel_col = column![middle_bubbles, search_box];
+    let hide_search_box = matches!(&context, ActiveContext::Empty)
+        && state.mode == Mode::BuffersList;
+    let mut panel_col = column![middle_bubbles];
+    if state.mode != Mode::AddServer && !hide_search_box {
+        panel_col = panel_col.push(search_box);
+    }
 
     decorate(
         container(
@@ -2209,11 +2887,13 @@ layout, cursor, viewport,
         .padding(
             padding::top(if matches!(context, ActiveContext::ConfigEditor) {
                 0
+            } else if is_empty_ctx {
+                55
             } else if !buttons_off
                 && buttons_side
                     == crate::screen::dashboard::load_panel_side()
             {
-                52
+                55
             } else {
                 8
             })
@@ -2232,7 +2912,12 @@ layout, cursor, viewport,
               renderer: &crate::widget::Renderer,
               shell: &mut iced::advanced::Shell<'_, Action>,
               viewport: &iced::Rectangle| {
-            if (panel_mode == Mode::Emojis || opened_by_wheel)
+            let hide_on_outside_click =
+                matches!(&context, ActiveContext::Empty)
+                    && panel_mode != Mode::AddServer;
+            if (panel_mode == Mode::Emojis
+                || opened_by_wheel
+                || hide_on_outside_click)
                 && let iced::Event::Mouse(iced::mouse::Event::ButtonPressed {
                     button: iced::mouse::Button::Left,
                     ..
@@ -2243,7 +2928,12 @@ layout, cursor, viewport,
                 // Ignora la franja inferior del botón cara feliz para no hacer doble toggle
                 let in_emoji_button_zone =
                     pos.x >= bounds.x && pos.y >= bounds.y;
-                if !bounds.contains(pos) && !in_emoji_button_zone {
+                let outside = if hide_on_outside_click {
+                    !bounds.contains(pos)
+                } else {
+                    !bounds.contains(pos) && !in_emoji_button_zone
+                };
+                if outside {
                     shell.publish(Action::ClickedOutside);
                 }
             }

@@ -180,12 +180,12 @@ iced_wgpu = { git = "https://github.com/squidowl/iced", rev = "138b1d0ddc86e108f
 [patch."https://github.com/hecrj/cosmic-text.git"]
 cosmic-text = { git = "https://github.com/squidowl/cosmic-text", rev = "f959ab5f753a911ce3c3649c22494b07da5d5340" }
 
-#[profile.release]
-#strip = "symbols"
-#lto = "fat"
-#codegen-units = 1
-#opt-level = "z"
-#panic = "abort"
+[profile.release]
+strip = "symbols"
+lto = "fat"
+codegen-units = 1
+opt-level = "z"
+panic = "abort"
 
 [profile.packaging]
 inherits = "release"

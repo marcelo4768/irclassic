@@ -1,0 +1,21 @@
+[servers.Libera]
+server = "irc.libera.chat"
+port = 6697
+use_tls = true
+nickname = "irclassic"
+channels = ["irclassic"]
+
+[servers.Zona]
+server = "irc.chatzona.org"
+port = 6667
+use_tls = false
+nickname = "Guest"
+channels = ["#Chile"]
+
+[servers.Mango]
+server = "irc.mangoirc.chat"
+port = 443
+use_tls = true
+use_websocket = true
+nickname = "Guest"
+channels = ["#mango"]

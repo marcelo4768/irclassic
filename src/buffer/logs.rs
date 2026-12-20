@@ -1,7 +1,7 @@
 use data::buffer::BuffersContext;
 use data::history::{self, model, storage};
 use data::message::{self, Limit, Temporal};
-use data::{Config, Image, client, preview};
+use data::{Config, Image, Server, client, preview};
 use iced::widget::{self, button, container, row, text, text_editor};
 use iced::{Alignment, Length, Size, Task, padding};
 
@@ -46,6 +46,8 @@ pub enum Event {
     CloseWindow,
     DragWindow,
     PanelSetting(crate::buffer::right_panel::PanelSetting),
+    SaveAndReloadConfig,
+    OpenServerStatus(Server),
 }
 
 pub fn view<'a>(
@@ -723,7 +725,32 @@ impl Logs {
                 self.right_panel.search.clear();
                 (Task::none(), None)
             }
-            Message::RightPanel(action) => match action {
+            Message::RightPanel(action) => {
+                let pending_name = self
+                    .right_panel
+                    .add_server_form
+                    .name
+                    .trim()
+                    .to_string();
+                if let Some(saved) =
+                    self.right_panel.handle_add_server_action(action.clone())
+                {
+                    if saved && !pending_name.is_empty() {
+                        let server = Server::from(
+                            std::sync::Arc::<str>::from(pending_name),
+                        );
+                        return (
+                            Task::none(),
+                            Some(Event::OpenServerStatus(server)),
+                        );
+                    }
+                    return if saved {
+                        (Task::none(), Some(Event::SaveAndReloadConfig))
+                    } else {
+                        (Task::none(), None)
+                    };
+                }
+                match action {
                 crate::buffer::right_panel::Action::PanelSetting(ps) => {
                     (Task::none(), Some(Event::PanelSetting(ps)))
                 }
@@ -743,7 +770,8 @@ impl Logs {
                     (Task::none(), Some(Event::DragWindow))
                 }
                 _ => (Task::none(), None),
-            },
+                }
+            }
         }
     }
 }

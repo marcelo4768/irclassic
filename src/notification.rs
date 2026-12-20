@@ -240,18 +240,23 @@ impl Notifications {
                     casemapping,
                     message,
                 } => {
-                    if config.notifications.direct_message.should_notify(
-                        user,
-                        None,
-                        server,
-                        *casemapping,
-                    ) {
+                    let dm_ui_on =
+                        crate::screen::dashboard::load_dm_toast_enabled();
+                    if dm_ui_on
+                        || config.notifications.direct_message.should_notify(
+                            user,
+                            None,
+                            server,
+                            *casemapping,
+                        )
+                    {
+                        let show_content = dm_ui_on
+                            || config.notifications.direct_message.show_content;
                         let (title, subtitle, body): (
                             String,
                             Option<String>,
                             String,
-                        ) = if config.notifications.direct_message.show_content
-                        {
+                        ) = if show_content {
                             (
                                 user.nickname().as_str().to_owned(),
                                 Some(format!("{server}")),
@@ -290,12 +295,15 @@ impl Notifications {
                     description,
                     sounds,
                 } => {
-                    if config.notifications.highlight.should_notify(
-                        user,
-                        Some(channel),
-                        server,
-                        *casemapping,
-                    ) {
+                    let hl_ui_on = crate::screen::dashboard::load_highlight_toast_enabled();
+                    if hl_ui_on
+                        || config.notifications.highlight.should_notify(
+                            user,
+                            Some(channel),
+                            server,
+                            *casemapping,
+                        )
+                    {
                         let buffer =
                             Buffer::Upstream(buffer::Upstream::Channel(
                                 server.clone(),
@@ -470,12 +478,14 @@ impl Notifications {
                     casemapping,
                     message,
                 } => {
-                    if config.notifications.highlight.should_notify(
-                        user,
-                        Some(channel),
-                        server,
-                        *casemapping,
-                    ) {
+                    if crate::screen::dashboard::load_highlight_toast_enabled()
+                        || config.notifications.highlight.should_notify(
+                            user,
+                            Some(channel),
+                            server,
+                            *casemapping,
+                        )
+                    {
                         let buffer =
                             Buffer::Upstream(buffer::Upstream::Channel(
                                 server.clone(),
@@ -561,7 +571,19 @@ impl Notifications {
 
         self.recent_notifications.insert(delay_key, now);
 
-        if config.show_toast {
+        let (allow_toast, force_ui_toast) = match notification {
+            Notification::DirectMessage { .. } => {
+                let on = crate::screen::dashboard::load_dm_toast_enabled();
+                (on, on)
+            }
+            Notification::Highlight { .. } | Notification::Reply { .. } => {
+                let on =
+                    crate::screen::dashboard::load_highlight_toast_enabled();
+                (on, on)
+            }
+            _ => (true, false),
+        };
+        if (config.show_toast || force_ui_toast) && allow_toast {
             let toast = Toast::new(
                 title,
                 subtitle,

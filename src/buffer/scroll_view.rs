@@ -298,7 +298,15 @@ fn is_duplicate_consecutive_message(
         return false;
     }
 
-    let same_sender = match (&msg.source, &prev_msg.source) {
+    let msg_text = msg.text();
+    let prev_text = prev_msg.text();
+    let norm1: Vec<&str> = msg_text.split_whitespace().collect();
+    let norm2: Vec<&str> = prev_text.split_whitespace().collect();
+    if norm1.is_empty() || norm1 != norm2 {
+        return false;
+    }
+
+    match (&msg.source, &prev_msg.source) {
         (message::Source::User(u1), message::Source::User(u2)) => {
             u1.nickname() == u2.nickname()
         }
@@ -306,16 +314,11 @@ fn is_duplicate_consecutive_message(
             message::Source::Action(Some(u1)),
             message::Source::Action(Some(u2)),
         ) => u1.nickname() == u2.nickname(),
+        (message::Source::Action(_), message::Source::Action(_)) => {
+            norm1.first().is_some() && norm1.first() == norm2.first()
+        }
         _ => false,
-    };
-
-    if !same_sender {
-        return false;
     }
-
-    let text1 = msg.text();
-    let text2 = prev_msg.text();
-    !text1.trim().is_empty() && text1 == text2
 }
 
 pub fn view<'a>(
@@ -877,7 +880,12 @@ pub fn view<'a>(
                         let is_ours = first_msg.inner.is_ours();
 
                         let col = iced::widget::Column::with_children(items)
-                            .spacing(2);
+                            .spacing(2)
+                            .align_x(if is_ours {
+                                iced::Alignment::End
+                            } else {
+                                iced::Alignment::Start
+                            });
 
                     let reactions_feature_on =
                         crate::screen::dashboard::load_feature_flags().1
@@ -914,11 +922,19 @@ pub fn view<'a>(
                                     ),
                             );
 
-                            iced::widget::stack![
-                                col,
-                                iced::widget::right(ts_el),
-                            ]
-                            .into()
+                            if is_ours {
+                                iced::widget::stack![
+                                    col,
+                                    ts_el,
+                                ]
+                                .into()
+                            } else {
+                                iced::widget::stack![
+                                    col,
+                                    iced::widget::right(ts_el),
+                                ]
+                                .into()
+                            }
                         } else {
                             col.into()
                         };
@@ -1041,7 +1057,11 @@ if emojis.is_empty() {
 iced::widget::column![base_bubble_body, btns_row]
     .spacing(4)
     .width(Length::Shrink)
-    .align_x(iced::Alignment::End)
+    .align_x(if is_ours {
+        iced::Alignment::Start
+    } else {
+        iced::Alignment::End
+    })
     .into()
 } else {
     base_bubble_body
@@ -1076,8 +1096,11 @@ let bubble = container(bubble_body)
         }
         style
     });
-                        let protected = iced::widget::mouse_area(bubble)
-                            .on_press(Message::FocusMenuClose);
+                        let protected = container(
+                            iced::widget::mouse_area(bubble)
+                                .on_press(Message::FocusMenuClose),
+                        )
+                        .width(Length::Shrink);
 
                         let font_px = config
                             .font

@@ -886,10 +886,15 @@ impl<'a> ChannelQueryLayout<'a> {
                         tooltip::Position::Top,
                         self.theme,
                     ),
-                    self.reaction_row(&message.inner)
-                        .into_iter()
-                        .chain(not_sent_row)
-                        .collect(),
+                    if message.inner.is_ours() && self.content_on_new_line(message)
+                    {
+                        not_sent_row.into_iter().collect()
+                    } else {
+                        self.reaction_row(&message.inner)
+                            .into_iter()
+                            .chain(not_sent_row)
+                            .collect()
+                    },
                 )
             };
 
@@ -1743,15 +1748,34 @@ impl<'a> LayoutMessage<'a> for ChannelQueryLayout<'a> {
                     .on_press(Message::FocusMenuClose)
                     .into()
             } else if self.content_on_new_line(message) {
-                let bubble_inner: Element<'a, Message> = if hide_nickname {
-                    column![content].into()
-                } else {
-                    let header =
-                        row![prefixes, middle, Space::new().width(56),]
+                let bubble_inner: Element<'a, Message> =
+                    if message.inner.is_ours() {
+                        if hide_nickname {
+                            column![content]
+                                .align_x(alignment::Horizontal::Right)
+                                .into()
+                        } else {
+                            let header = row![
+                                Space::new().width(56),
+                                prefixes,
+                                middle,
+                            ]
                             .align_y(alignment::Vertical::Center);
 
-                    column![header, content].spacing(2).into()
-                };
+                            column![header, content]
+                                .spacing(2)
+                                .align_x(alignment::Horizontal::Right)
+                                .into()
+                        }
+                    } else if hide_nickname {
+                        column![content].into()
+                    } else {
+                        let header =
+                            row![prefixes, middle, Space::new().width(56),]
+                                .align_y(alignment::Vertical::Center);
+
+                        column![header, content].spacing(2).into()
+                    };
 
                 mouse_area(bubble_inner)
                     .on_press(Message::FocusMenuClose)

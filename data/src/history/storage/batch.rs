@@ -131,8 +131,8 @@ impl Batch {
             let server = kind.as_server();
             let casemapping =
                 clients.get_maybe_server_casemapping_or_default(server);
-            let window = buffers.find_window_with(&kind);
-            let notify = window.is_none() || *focused_window != window;
+            let _window = buffers.find_window_with(&kind);
+            let notify = true;
             let reference_types = server
                 .map(|server| {
                     clients

@@ -114,9 +114,49 @@ impl Pane {
             0.2,
         );
 
+        let sb_hidden = sidebar.hidden;
+        let sb_pos = config.sidebar.position;
         widget::Content::new(content).style(move |theme| {
             let mut style = theme::container::buffer(theme, is_focused);
-            style.border.radius = 24.0.into();
+            let r = 24.0;
+            style.border.radius = if sb_hidden {
+                r.into()
+            } else {
+                match sb_pos {
+                    data::config::sidebar::Position::Left => {
+                        iced::border::Radius {
+                            top_left: 0.0,
+                            bottom_left: 0.0,
+                            top_right: r,
+                            bottom_right: r,
+                        }
+                    }
+                    data::config::sidebar::Position::Right => {
+                        iced::border::Radius {
+                            top_left: r,
+                            bottom_left: r,
+                            top_right: 0.0,
+                            bottom_right: 0.0,
+                        }
+                    }
+                    data::config::sidebar::Position::Top => {
+                        iced::border::Radius {
+                            top_left: 0.0,
+                            top_right: 0.0,
+                            bottom_left: r,
+                            bottom_right: r,
+                        }
+                    }
+                    data::config::sidebar::Position::Bottom => {
+                        iced::border::Radius {
+                            top_left: r,
+                            top_right: r,
+                            bottom_left: 0.0,
+                            bottom_right: 0.0,
+                        }
+                    }
+                }
+            };
             style
         })
     }

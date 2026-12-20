@@ -113,6 +113,7 @@ pub enum Event {
     TogglePanelNicks,
     TogglePanelBuffers,
     ToggleServerChannelList,
+    OpenAddServer,
     FocusPanelSearch,
     OpenSwissTransfer,
     HidePanel,
@@ -155,6 +156,7 @@ pub enum Message {
     ToggleBtn2Alt,
     CycleSmileyBtnMode,
     ToggleServerChannelList,
+    OpenAddServer,
     FocusPanelSearch,
     OpenSwissTransfer,
     HidePanel,
@@ -315,7 +317,10 @@ pub fn view<'a>(
 ) -> Element<'a, Message> {
     const INPUT_ROW_SPACING: u32 = 4;
 
-    let has_content = !state.input_content.text().trim().is_empty();
+    let has_content = state
+        .input_content
+        .lines()
+        .any(|line| !line.text.trim().is_empty());
     let terminal = crate::screen::dashboard::terminal_skin_enabled();
     let line_skin = crate::screen::dashboard::line_skin_enabled();
     let graphical_emojis_mode =
@@ -1741,12 +1746,11 @@ fn build_external_send_area<'a>(
                 None,
             );
             let b_search = tri_btn(
-                crate::icon::search()
-                    .width(input_font_size + 3.0)
-                    .height(input_font_size + 3.0)
+                crate::icon::plus()
+                    .size(input_font_size + 3.0)
                     .style(theme::text::secondary)
                     .into(),
-                Message::ToggleChatSearch,
+                Message::OpenAddServer,
                 None,
             );
             let b_gear = gear_tri_btn(None);
@@ -2302,6 +2306,9 @@ impl State {
             }
             Message::ToggleServerChannelList => {
                 (Task::none(), Some(Event::ToggleServerChannelList))
+            }
+            Message::OpenAddServer => {
+                (Task::none(), Some(Event::OpenAddServer))
             }
             Message::FocusPanelSearch => {
                 (Task::none(), Some(Event::FocusPanelSearch))

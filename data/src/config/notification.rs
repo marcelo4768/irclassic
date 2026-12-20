@@ -57,7 +57,7 @@ impl Notification {
     }
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct Notifications {
     pub connected: Notification,
@@ -120,5 +120,27 @@ impl Notifications {
         }
 
         sounds
+    }
+}
+
+impl Default for Notifications {
+    fn default() -> Self {
+        let default_notification = Notification::default();
+        let enabled_notification = Notification {
+            show_toast: true,
+            ..Notification::default()
+        };
+        Self {
+            connected: default_notification.clone(),
+            disconnected: default_notification.clone(),
+            reconnected: default_notification.clone(),
+            direct_message: enabled_notification.clone(),
+            highlight: enabled_notification,
+            file_transfer_request: default_notification.clone(),
+            monitored_online: default_notification.clone(),
+            monitored_offline: default_notification.clone(),
+            channels: HashMap::new(),
+            reaction: default_notification,
+        }
     }
 }

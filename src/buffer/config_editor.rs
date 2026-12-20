@@ -338,6 +338,16 @@ impl ConfigEditor {
             Message::RightPanel(action) => {
                 use crate::buffer::right_panel::Action;
 
+                if let Some(saved) =
+                    self.right_panel.handle_add_server_action(action.clone())
+                {
+                    return if saved {
+                        (Task::none(), Some(Event::SaveAndReloadConfig))
+                    } else {
+                        (Task::none(), None)
+                    };
+                }
+
                 match action {
                     Action::ToggleFullscreenWindow => {
                         (Task::none(), Some(Event::ToggleFullscreenWindow))
@@ -390,6 +400,10 @@ impl ConfigEditor {
                     }
                     Action::ConnectServer(srv) => {
                         (Task::none(), Some(Event::ConnectServer(srv)))
+                    }
+                    Action::EditServer(srv) => {
+                        self.right_panel.open_edit_server(&srv);
+                        (Task::none(), None)
                     }
                     Action::DisconnectServer(srv) => {
                         (Task::none(), Some(Event::DisconnectServer(srv)))

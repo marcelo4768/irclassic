@@ -90,20 +90,29 @@ pub fn sidebar_buffer(
     _is_open: bool,
 ) -> Style {
     let foreground = theme.styles().text.primary.color;
-    let button_colors = theme.styles().buttons.primary;
+    let border_color = theme.styles().buffer.background_text_input;
 
-    button(
-        foreground,
-        Color::TRANSPARENT,
-        Color::TRANSPARENT,
-        Color::TRANSPARENT,
-        is_focused.then_some(
-            button_colors
-                .border_active
-                .unwrap_or(theme.styles().buffer.border_selected),
-        ),
-        status,
-    )
+    Style {
+        background: Some(Background::Color(Color::TRANSPARENT)),
+        text_color: if matches!(status, Status::Disabled) {
+            Color {
+                a: 0.2,
+                ..foreground
+            }
+        } else {
+            foreground
+        },
+        border: Border {
+            radius: 10.0.into(),
+            width: if is_focused { 1.5 } else { 0.0 },
+            color: if is_focused {
+                border_color
+            } else {
+                Color::TRANSPARENT
+            },
+        },
+        ..Default::default()
+    }
 }
 
 pub fn primary(theme: &Theme, status: Status, selected: bool) -> Style {
