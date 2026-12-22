@@ -229,6 +229,7 @@ pub enum Message {
     SubmitEditNick,
     CancelEditNick,
     ToggleChatSearch,
+    WakeChecked(bool, Option<char>),
 }
 
 #[allow(dead_code)]
@@ -871,20 +872,22 @@ pub fn view<'a>(
                 })
                 .collect();
 
+            let recents_id = state.recents_scroll_id.clone();
             let scrollable_channels: Element<'a, Message> = decorate(
                 Scrollable::new(
                     Row::with_children(channel_items)
                         .height(Length::Fixed(28.0))
-                        .spacing(4)
+                        .spacing(6)
                         .align_y(Alignment::Center),
                 )
+                .id(recents_id)
                 .direction(scrollable::Direction::Horizontal(
                     scrollable::Scrollbar::default().width(0).scroller_width(0),
                 ))
                 .style(theme::scrollable::hidden),
             )
             .update(
-                |_: &mut (),
+                |drag_start: &mut Option<iced::Point>,
                  inner: &mut Element<'a, Message>,
                  tree: &mut Tree,
                  event: &iced::Event,
@@ -893,41 +896,85 @@ pub fn view<'a>(
                  renderer: &Renderer,
                  shell: &mut Shell<'_, Message>,
                  viewport: &iced::Rectangle| {
-                    if let event::Event::Mouse(mouse::Event::WheelScrolled {
-                        delta,
-                    }) = event
-                        && cursor.is_over(layout.bounds())
-                    {
-                        let horizontal_delta = match *delta {
-                            mouse::ScrollDelta::Lines { x, y } => {
-                                mouse::ScrollDelta::Lines {
-                                    x: if x != 0.0 { x } else { y },
-                                    y: 0.0,
+                    match event {
+                        event::Event::Mouse(mouse::Event::ButtonPressed {
+                            button: mouse::Button::Left,
+                            ..
+                        }) if cursor.is_over(layout.bounds()) => {
+                            *drag_start = cursor.position();
+                        }
+                        event::Event::Mouse(mouse::Event::CursorMoved {
+                            position,
+                        }) => {
+                            if let Some(prev) = *drag_start {
+                                let dx = position.x - prev.x;
+                                let dy = position.y - prev.y;
+                                let delta_x = if dx.abs() >= dy.abs() {
+                                    dx
+                                } else {
+                                    dy
+                                };
+                                if delta_x.abs() >= 2.0 {
+                                    *drag_start = Some(*position);
+                                    let synth = event::Event::Mouse(
+                                        mouse::Event::WheelScrolled {
+                                            delta: mouse::ScrollDelta::Pixels {
+                                                x: delta_x,
+                                                y: 0.0,
+                                            },
+                                        },
+                                    );
+                                    inner.as_widget_mut().update(
+                                        tree, &synth, layout, cursor, renderer,
+                                        shell, viewport,
+                                    );
+                                    shell.capture_event();
+                                    return;
                                 }
                             }
-                            mouse::ScrollDelta::Pixels { x, y } => {
-                                mouse::ScrollDelta::Pixels {
-                                    x: if x != 0.0 { x } else { y },
-                                    y: 0.0,
+                        }
+                        event::Event::Mouse(mouse::Event::ButtonReleased(
+                            mouse::Button::Left,
+                        )) => {
+                            *drag_start = None;
+                        }
+                        event::Event::Mouse(mouse::Event::WheelScrolled {
+                            delta,
+                        }) if cursor.is_over(layout.bounds()) => {
+                            let horizontal_delta = match *delta {
+                                mouse::ScrollDelta::Lines { x, y } => {
+                                    mouse::ScrollDelta::Lines {
+                                        x: if x != 0.0 { x } else { -y },
+                                        y: 0.0,
+                                    }
                                 }
-                            }
-                        };
+                                mouse::ScrollDelta::Pixels { x, y } => {
+                                    mouse::ScrollDelta::Pixels {
+                                        x: if x != 0.0 { x } else { -y },
+                                        y: 0.0,
+                                    }
+                                }
+                            };
 
-                        let translated_event =
-                            event::Event::Mouse(mouse::Event::WheelScrolled {
-                                delta: horizontal_delta,
-                            });
+                            let translated_event = event::Event::Mouse(
+                                mouse::Event::WheelScrolled {
+                                    delta: horizontal_delta,
+                                },
+                            );
 
-                        inner.as_widget_mut().update(
-                            tree,
-                            &translated_event,
-                            layout,
-                            cursor,
-                            renderer,
-                            shell,
-                            viewport,
-                        );
-                        return;
+                            inner.as_widget_mut().update(
+                                tree,
+                                &translated_event,
+                                layout,
+                                cursor,
+                                renderer,
+                                shell,
+                                viewport,
+                            );
+                            shell.capture_event();
+                            return;
+                        }
+                        _ => {}
                     }
 
                     inner.as_widget_mut().update(
@@ -942,7 +989,7 @@ pub fn view<'a>(
                     .height(Length::Fixed(28.0))
                     .align_y(Alignment::Center),
             )
-            .width(Length::FillPortion(2))
+            .width(Length::FillPortion(1))
             .height(Length::Fixed(28.0))
             .align_y(Alignment::Center)
             .into()
@@ -1142,10 +1189,11 @@ pub fn view<'a>(
     .align_x(Alignment::Start)
     .align_y(Alignment::Center);
 
-    let input_width = if has_content || !show_recents_bar {
-        Length::Fill
+    let split_active = !has_content && show_recents_bar;
+    let input_width = if split_active {
+        Length::FillPortion(1)
     } else {
-        Length::FillPortion(3)
+        Length::Fill
     };
 
     let input_widget =
@@ -1153,8 +1201,25 @@ pub fn view<'a>(
             .width(input_width)
             .padding(padding::vertical(6));
 
+    let center_divider: Option<Element<'a, Message>> =
+        split_active.then(|| {
+            container(
+                Space::new()
+                    .width(Length::Fixed(1.5))
+                    .height(Length::Fixed(22.0)),
+            )
+            .width(Length::Fixed(1.5))
+            .height(Length::Fixed(22.0))
+            .style(|_| container::Style {
+                background: Some(iced::Color::WHITE.into()),
+                ..Default::default()
+            })
+            .into()
+        });
+
     let mut input_row_inner = row![];
     input_row_inner = input_row_inner.push(input_widget);
+    input_row_inner = input_row_inner.extend(center_divider);
     if terminal {
         input_row_inner = input_row_inner.extend(channel_strip_area);
     } else {
@@ -2018,6 +2083,7 @@ fn notice_view<'a, 'b, Message: 'a>(
 #[derive(Debug, Clone)]
 pub struct State {
     input_id: widget::Id,
+    recents_scroll_id: widget::Id,
     input_content: text_editor::Content,
     parsed: Vec<Result<input::Parsed, input::Error>>,
     notice: Option<Notice>,
@@ -2054,6 +2120,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             input_id: widget::Id::unique(),
+            recents_scroll_id: widget::Id::unique(),
             input_content: text_editor::Content::new(),
             parsed: Vec::new(),
             notice: None,
@@ -2093,11 +2160,22 @@ impl State {
         self.emoji_picker_open
     }
 
+    pub fn is_editing_nick(&self) -> bool {
+        self.editing_nick
+    }
+
     pub fn is_empty(&self) -> bool {
         self.input_content.text().is_empty()
     }
     pub fn recent_emojis(&self) -> &[String] {
         &self.recent_emojis
+    }
+    pub fn wake_and_focus(&self, ch: Option<char>) -> Task<Message> {
+        if self.editing_nick {
+            return Task::none();
+        }
+        operation::is_focused(self.input_id.clone())
+            .map(move |focused| Message::WakeChecked(focused, ch))
     }
     pub fn new(
         cache: input::Cache<'_>,
@@ -2198,6 +2276,16 @@ impl State {
             Message::CancelEditNick => {
                 self.editing_nick = false;
                 (self.focus(), None)
+            }
+            Message::WakeChecked(already_focused, ch) => {
+                if already_focused {
+                    (Task::none(), None)
+                } else {
+                    if let Some(c) = ch {
+                        self.insert_text(&c.to_string());
+                    }
+                    (self.focus(), None)
+                }
             }
             Message::ToggleChatSearch => {
                 self.chat_search_active = !self.chat_search_active;

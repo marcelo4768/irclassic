@@ -3341,6 +3341,12 @@ impl Dashboard {
                         );
                         (Task::none(), None)
                     }
+                    sidebar::Event::HideSidebar => {
+                        self.side_menu.hidden = true;
+                        self.last_changed = Some(Instant::now());
+                        let _ = set_sidebar_hidden_in_config(true);
+                        (self.reload_config(), None)
+                    }
                     sidebar::Event::ToggleInputNick => {
                         self.graphical_nick_button =
                             !self.graphical_nick_button;
@@ -7702,20 +7708,40 @@ impl Dashboard {
                         ));
                     }
 
-                    let inbox_is_auto =
-                        self.graphical_inbox_mode == InboxMode::Auto;
+                    let is_chat_buffer = matches!(
+                        state.buffer,
+                        Buffer::Channel(_) | Buffer::Query(_)
+                    );
+                    let add_server_open = match &state.buffer {
+                        Buffer::Channel(ch_buf) => {
+                            ch_buf.right_panel.mode
+                                == crate::buffer::right_panel::Mode::AddServer
+                        }
+                        Buffer::Query(q_buf) => {
+                            q_buf.right_panel.mode
+                                == crate::buffer::right_panel::Mode::AddServer
+                        }
+                        _ => false,
+                    };
 
-                    if inbox_is_auto
+                    if is_chat_buffer
+                        && !add_server_open
                         && !self.ignored_users_open
+                        && !self.wallpaper_color_panel_open
+                        && !self.size_app_custom_mode
+                        && !self.font_size_custom_mode
+                        && !self.font_color_custom_mode
+                        && !self.change_nick_mode
                         && self.command_bar.is_none()
                         && self.font_picker_families.is_none()
                         && self.theme_editor.is_none()
+                        && state.modal.is_none()
                         && !state.buffer.in_focus_mode()
                         && !state.buffer.in_focus_menu()
                         && !state.buffer.is_nicklist_search_focused()
                         && !ch.is_control()
                     {
-                        let copy_char = ch.is_alphanumeric().then_some(ch);
+                        let copy_char = (!ch.is_whitespace()).then_some(ch);
                         return Task::done(Message::Pane(
                             window,
                             pane::Message::Buffer(

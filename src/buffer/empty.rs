@@ -175,7 +175,7 @@ impl Empty {
                 }
                 super::right_panel::Action::BlurSearch => {
                     self.right_panel.search_focused = false;
-                    (Task::none(), None)
+                    (self.focus(), None)
                 }
                 super::right_panel::Action::OpenBuffer(upstream) => {
                     self.right_panel.search.clear();

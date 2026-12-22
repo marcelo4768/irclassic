@@ -48,6 +48,7 @@ pub enum Event {
     PanelSetting(crate::buffer::right_panel::PanelSetting),
     SaveAndReloadConfig,
     OpenServerStatus(Server),
+    OpenBuffer(data::buffer::Upstream),
 }
 
 pub fn view<'a>(
@@ -269,23 +270,46 @@ pub fn view<'a>(
     let mut chat_col = iced::widget::column![interactive_editor]
         .width(Length::Fill)
         .height(Length::Fill);
+    let input_font_size = config.font.size.map_or(theme::TEXT_SIZE, f32::from);
     if state.search_open {
-        let search_inbox = container(
+        let search_box = container(
             iced::widget::text_input("Buscar en logs...", &state.search_query)
                 .id(state.search_id.clone())
                 .on_input(Message::ContentSearchChanged)
                 .on_submit(Message::ContentSearchNext)
+                .size(input_font_size)
+                .font(font::PRIMARY.clone().into())
                 .padding([8, 12])
                 .width(Length::Fill)
-                .style(theme::text_input::primary),
+                .style(|theme, status| {
+                    let mut st = theme::text_input::primary(theme, status);
+                    st.background = iced::Color::TRANSPARENT.into();
+                    st.border.width = 0.0;
+                    st
+                }),
         )
         .width(Length::Fill)
-        .padding(padding::top(0).left(16).right(8).bottom(8))
-        .style(theme::container::buffer_text_input);
+        .style(move |theme: &Theme| {
+            if line_skin {
+                let mut st = theme::container::buffer_text_input(theme);
+                st.background = Some(theme.styles().general.background.into());
+                st.border = iced::Border {
+                    radius: 10.0.into(),
+                    width: 1.5,
+                    color: theme.styles().buffer.background_text_input,
+                };
+                st
+            } else {
+                theme::container::buffer_text_input(theme)
+            }
+        });
+        let search_inbox = container(search_box)
+            .width(Length::Fill)
+            .padding(padding::top(0).left(8).right(8).bottom(8));
         chat_col = chat_col.push(search_inbox);
     }
-    let input_font_size = config.font.size.map_or(theme::TEXT_SIZE, f32::from);
     let tri_h = (input_font_size * 1.2 + 21.0).round();
+    let tri_icon_sz = input_font_size + 3.0;
     let trio_btn = |content_el: Element<'a, Message>,
                     active: bool,
                     on_press: Message|
@@ -327,9 +351,9 @@ pub fn view<'a>(
     };
     let search_btn = trio_btn(
         crate::icon::search()
-            .width(16)
-            .height(16)
-            .style(theme::text::primary)
+            .width(tri_icon_sz)
+            .height(tri_icon_sz)
+            .style(theme::text::secondary)
             .into(),
         state.search_open,
         Message::ToggleContentSearch,
@@ -337,18 +361,18 @@ pub fn view<'a>(
     let buffers_btn = trio_btn(
         text("#")
             .line_height(iced::widget::text::LineHeight::Relative(1.0))
-            .size(16)
-            .style(theme::text::primary)
+            .size(tri_icon_sz)
+            .font(font::PRIMARY.clone())
+            .style(theme::text::secondary)
             .into(),
         state.right_panel.mode
             == crate::buffer::right_panel::Mode::BuffersList,
         Message::PanelModeBuffers,
     );
     let config_btn = trio_btn(
-        text("⚙")
-            .line_height(iced::widget::text::LineHeight::Relative(1.0))
-            .size(16)
-            .style(theme::text::primary)
+        crate::icon::settings()
+            .size(tri_icon_sz)
+            .style(theme::text::secondary)
             .into(),
         state.right_panel.mode == crate::buffer::right_panel::Mode::Config,
         Message::PanelModeConfig,
@@ -751,6 +775,9 @@ impl Logs {
                     };
                 }
                 match action {
+                crate::buffer::right_panel::Action::OpenBuffer(upstream) => {
+                    (Task::none(), Some(Event::OpenBuffer(upstream)))
+                }
                 crate::buffer::right_panel::Action::PanelSetting(ps) => {
                     (Task::none(), Some(Event::PanelSetting(ps)))
                 }

@@ -1650,7 +1650,7 @@ impl Channel {
                 }
                 super::right_panel::Action::BlurSearch => {
                     self.right_panel.search_focused = false;
-                    (Task::none(), None)
+                    (self.focus(), None)
                 }
                 super::right_panel::Action::SelectEmojiCategory(cat) => {
                     self.right_panel.emoji_category = cat;
@@ -2572,11 +2572,14 @@ impl Channel {
                 (Task::none(), None)
             }
             Message::WakeGraphicalInbox(ch) => {
-                let was_hidden = !self.graphical_inbox_visible;
-                self.graphical_inbox_visible = true;
-                if was_hidden && let Some(c) = ch {
-                    self.input_view.insert_text(&c.to_string());
+                if self.right_panel.search_focused
+                    || self.input_view.is_editing_nick()
+                {
+                    return (Task::none(), None);
                 }
+                self.graphical_inbox_visible = true;
+                let wake_task =
+                    self.input_view.wake_and_focus(ch).map(Message::InputView);
                 let hide_task = if self.graphical_inbox_hovered {
                     Task::none()
                 } else {
@@ -2590,7 +2593,7 @@ impl Channel {
                         },
                     )
                 };
-                (Task::batch([self.focus(), hide_task]), None)
+                (Task::batch([wake_task, hide_task]), None)
             }
             Message::GraphicalInboxHoverEnter => {
                 self.graphical_inbox_hovered = true;

@@ -72,6 +72,7 @@ pub enum Message {
     CloseFocusedBuffer,
     ToggleSystemNotifications,
     OpenAddServer,
+    HideSidebar,
     ToggleInputNick,
     ToggleFooterBtn0Alt,
     ToggleFooterBtn1Alt,
@@ -118,6 +119,7 @@ pub enum Event {
     CloseFocusedBuffer,
     ToggleSystemNotifications,
     OpenAddServer,
+    HideSidebar,
     ToggleInputNick,
 }
 
@@ -591,6 +593,9 @@ impl Sidebar {
             Message::OpenAddServer => {
                 (Task::none(), Some(Event::OpenAddServer))
             }
+            Message::HideSidebar => {
+                (Task::none(), Some(Event::HideSidebar))
+            }
             Message::ToggleInputNick => {
                 (Task::none(), Some(Event::ToggleInputNick))
             }
@@ -733,11 +738,11 @@ impl Sidebar {
     fn footer_action_bar<'a>(
         &self,
         config: &'a Config,
-        models: &'a model::Manager,
-        file_transfers: &'a file_transfer::Manager,
-        version: &'a Version,
-        theme: &'a Theme,
-        show_muted_buffers: bool,
+        _models: &'a model::Manager,
+        _file_transfers: &'a file_transfer::Manager,
+        _version: &'a Version,
+        _theme: &'a Theme,
+        _show_muted_buffers: bool,
         is_horizontal: bool,
     ) -> Element<'a, Message> {
         let terminal = super::terminal_skin_enabled();
@@ -762,17 +767,41 @@ impl Sidebar {
         let tri_w = ((nicklist_width - 8.0) / 3.0).max(28.0);
         let bar_h = (input_font_size * 1.2 + 21.0).round();
 
+        let icon_sz = if is_horizontal {
+            input_font_size + 3.0
+        } else {
+            16.0
+        };
+
+        let btn0_icon: Element<'a, Message> = if self.footer_btn0_alt {
+            icon::show()
+                .width(icon_sz)
+                .height(icon_sz)
+                .style(theme::text::secondary)
+                .into()
+        } else {
+            icon::plus()
+                .size(icon_sz)
+                .style(theme::text::secondary)
+                .into()
+        };
+        let btn0_msg = if self.footer_btn0_alt {
+            Message::HideSidebar
+        } else {
+            Message::OpenAddServer
+        };
+
         let btn1_icon: Element<'a, Message> = if self.footer_btn1_alt {
             text("\u{1F4AC}\u{FE0E}")
-                .size(16)
+                .size(icon_sz)
                 .line_height(LineHeight::Relative(1.0))
                 .font(font::PRIMARY.clone())
                 .style(theme::text::secondary)
                 .into()
         } else {
             icon::highlights()
-                .width(16)
-                .height(16)
+                .width(icon_sz)
+                .height(icon_sz)
                 .style(theme::text::secondary)
                 .into()
         };
@@ -789,13 +818,13 @@ impl Sidebar {
 
         let btn2_icon: Element<'a, Message> = if self.footer_btn2_alt {
             icon::people()
-                .size(16)
+                .size(icon_sz)
                 .style(theme::text::secondary)
                 .into()
         } else {
             icon::quit()
-                .width(16)
-                .height(16)
+                .width(icon_sz)
+                .height(icon_sz)
                 .style(theme::text::secondary)
                 .into()
         };
@@ -873,72 +902,13 @@ impl Sidebar {
                     .into()
             };
 
-            let btn0_el: Element<'a, Message> = if self.footer_btn0_alt {
+            return row![
                 tri_btn(
-                    icon::plus()
-                        .size(16)
-                        .style(theme::text::secondary)
-                        .into(),
-                    Message::OpenAddServer,
+                    btn0_icon,
+                    btn0_msg,
                     Message::ToggleFooterBtn0Alt,
                     false,
-                )
-            } else if config.sidebar.user_menu.enabled {
-                let menu_box = container(self.user_menu_button(
-                    config,
-                    models,
-                    file_transfers,
-                    version,
-                    theme,
-                    show_muted_buffers,
-                ))
-                .width(Length::Fixed(tri_w))
-                .height(Length::Fixed(bar_h))
-                .align_x(Alignment::Center)
-                .align_y(Alignment::Center)
-                .style(move |theme: &Theme| {
-                    let base = theme::container::buffer_text_input(theme);
-                    let bubble_color =
-                        theme.styles().buffer.background_text_input;
-                    container::Style {
-                        background: if terminal {
-                            Some(super::terminal_background().into())
-                        } else if line_skin {
-                            Some(theme.styles().general.background.into())
-                        } else {
-                            base.background
-                        },
-                        border: Border {
-                            radius: if terminal {
-                                0.0.into()
-                            } else {
-                                10.0.into()
-                            },
-                            width: if line_skin || terminal {
-                                1.5
-                            } else {
-                                0.0
-                            },
-                            color: if terminal {
-                                super::terminal_rule()
-                            } else if line_skin {
-                                bubble_color
-                            } else {
-                                iced::Color::TRANSPARENT
-                            },
-                        },
-                        ..Default::default()
-                    }
-                });
-                mouse_area(menu_box)
-                    .on_right_press(Message::ToggleFooterBtn0Alt)
-                    .into()
-            } else {
-                Space::new().width(0).height(0).into()
-            };
-
-            return row![
-                btn0_el,
+                ),
                 tri_btn(
                     btn1_icon,
                     btn1_msg,
@@ -1023,65 +993,13 @@ impl Sidebar {
                 .into()
         };
 
-        let menu_el: Element<'a, Message> = if self.footer_btn0_alt {
+        row![
             action_btn(
-                icon::plus().size(16).style(theme::text::secondary).into(),
-                Message::OpenAddServer,
+                btn0_icon,
+                btn0_msg,
                 Message::ToggleFooterBtn0Alt,
                 false,
-            )
-        } else if config.sidebar.user_menu.enabled {
-            let menu_box = container(self.user_menu_button(
-                config,
-                models,
-                file_transfers,
-                version,
-                theme,
-                show_muted_buffers,
-            ))
-            .width(Length::FillPortion(1))
-            .height(Length::Fixed(bar_h))
-            .align_x(Alignment::Center)
-            .align_y(Alignment::Center)
-            .style(move |theme: &Theme| {
-                let base = theme::container::buffer_text_input(theme);
-                let bubble_color =
-                    theme.styles().buffer.background_text_input;
-                container::Style {
-                    background: if terminal {
-                        Some(super::terminal_background().into())
-                    } else if line_skin {
-                        Some(theme.styles().general.background.into())
-                    } else {
-                        base.background
-                    },
-                    border: Border {
-                        radius: if terminal {
-                            0.0.into()
-                        } else {
-                            10.0.into()
-                        },
-                        width: if line_skin || terminal { 1.5 } else { 0.0 },
-                        color: if terminal {
-                            super::terminal_rule()
-                        } else if line_skin {
-                            bubble_color
-                        } else {
-                            iced::Color::TRANSPARENT
-                        },
-                    },
-                    ..Default::default()
-                }
-            });
-            mouse_area(menu_box)
-                .on_right_press(Message::ToggleFooterBtn0Alt)
-                .into()
-        } else {
-            Space::new().width(0).height(0).into()
-        };
-
-        row![
-            menu_el,
+            ),
             action_btn(
                 btn1_icon,
                 btn1_msg,
@@ -2044,13 +1962,8 @@ fn upstream_buffer_button<'a>(
 
     let mut content = row![].align_y(iced::Alignment::Center);
 
-    if !config.sidebar.position.is_horizontal() {
-        match buffer {
-            buffer::Upstream::Server(_) | buffer::Upstream::Query(_, _) => {
-                content = content.push(space::horizontal());
-            }
-            buffer::Upstream::Channel(_, _) => {}
-        }
+    if matches!(config.sidebar.position, sidebar::Position::Right) {
+        content = content.push(space::horizontal());
     }
 
     content = content.extend(sidebar_icon(config, icon, indicator, dimensions));
@@ -2063,10 +1976,8 @@ fn upstream_buffer_button<'a>(
         buffer_title_font,
     ));
 
-    if !config.sidebar.position.is_horizontal() {
-        if matches!(buffer, buffer::Upstream::Query(_, _)) {
-            content = content.push(space::horizontal());
-        }
+    if matches!(config.sidebar.position, sidebar::Position::Left) {
+        content = content.push(space::horizontal());
     }
 
     let disclosure = if let buffer::Upstream::Server(server) = buffer {
@@ -2476,6 +2387,10 @@ fn internal_buffer_button<'a>(
 
     let mut content = row![].align_y(iced::Alignment::Center);
 
+    if matches!(config.sidebar.position, sidebar::Position::Right) {
+        content = content.push(space::horizontal());
+    }
+
     content = content.extend(sidebar_icon(
         config,
         icon.map(|icon| BufferIcon::Icon(Icon::Internal(icon))),
@@ -2499,6 +2414,10 @@ fn internal_buffer_button<'a>(
             .wrapping(Wrapping::None)
             .ellipsis(Ellipsis::End),
     );
+
+    if matches!(config.sidebar.position, sidebar::Position::Left) {
+        content = content.push(space::horizontal());
+    }
 
     let base =
         button(content.width(width).padding(Padding::default().bottom(1)))

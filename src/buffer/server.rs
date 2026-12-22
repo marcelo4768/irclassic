@@ -376,6 +376,26 @@ pub fn view<'a>(
 
     let filehost_url = clients.get_filehost(&state.server);
 
+    let mut available_channels = Vec::new();
+    if state.right_panel.show_recents_bar && state.input_view.is_empty() {
+        for srv in clients.servers() {
+            for ch in clients.get_channels(srv) {
+                let kind = history::Kind::Channel(srv.clone(), ch.clone());
+                let has_unread = models.has_unread(&kind)
+                    || sidebar.unread_buffers.contains(&kind);
+                let has_highlight = models.has_highlight(&kind)
+                    || sidebar.highlight_buffers.contains(&kind);
+
+                available_channels.push(input_view::ChannelPill {
+                    server: srv.clone(),
+                    channel: ch.clone(),
+                    has_unread,
+                    has_highlight,
+                });
+            }
+        }
+    }
+
     let text_input = show_text_input.then(|| {
         column![
             input_view::view(
@@ -384,13 +404,13 @@ pub fn view<'a>(
                 our_user.as_ref(),
                 None,
                 false,
-                true,
+                state.right_panel.show_recents_bar,
                 Some(state.server.network.as_ref().map_or_else(
                     || state.server.name.to_string(),
                     |n| n.name.to_string(),
                 ),),
                 vec![],
-                vec![],
+                available_channels,
                 &state.server,
                 registry,
                 config,
@@ -828,7 +848,7 @@ impl Server {
                 }
                 super::right_panel::Action::BlurSearch => {
                     self.right_panel.search_focused = false;
-                    (Task::none(), None)
+                    (self.focus(), None)
                 }
                 super::right_panel::Action::SelectEmojiCategory(cat) => {
                     self.right_panel.emoji_category = cat;

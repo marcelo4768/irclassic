@@ -466,43 +466,38 @@ pub fn view<'a>(
 
     let filehost_url = clients.get_filehost(server);
 
-    let mut shared_channels = Vec::new();
-    for ch in clients.get_channels(server) {
-        let is_shared =
-            clients.get_channel_users(server, ch).is_some_and(|users| {
-                users.into_iter().any(|u| {
-                    u.nickname().as_str().eq_ignore_ascii_case(query.as_str())
-                })
-            });
+    let mut available_channels = Vec::new();
+    if state.right_panel.show_recents_bar && state.input_view.is_empty() {
+        for srv in clients.servers() {
+            for ch in clients.get_channels(srv) {
+                let kind = history::Kind::Channel(srv.clone(), ch.clone());
+                let has_unread = models.has_unread(&kind)
+                    || sidebar.unread_buffers.contains(&kind);
+                let has_highlight = models.has_highlight(&kind)
+                    || sidebar.highlight_buffers.contains(&kind);
 
-        if is_shared {
-            let kind = history::Kind::Channel(server.clone(), ch.clone());
-            let has_unread = models.has_unread(&kind)
-                || sidebar.unread_buffers.contains(&kind);
-            let has_highlight = models.has_highlight(&kind)
-                || sidebar.highlight_buffers.contains(&kind);
-
-            shared_channels.push(input_view::ChannelPill {
-                server: server.clone(),
-                channel: ch.clone(),
-                has_unread,
-                has_highlight,
-            });
+                available_channels.push(input_view::ChannelPill {
+                    server: srv.clone(),
+                    channel: ch.clone(),
+                    has_unread,
+                    has_highlight,
+                });
+            }
         }
-    }
 
-    shared_channels.sort_by_key(|pill| {
-        buffer_history
-            .iter()
-            .position(|b| {
-                matches!(
-                    b,
-                    buffer::Upstream::Channel(s, c)
-                        if s == &pill.server && c == &pill.channel
-                )
-            })
-            .unwrap_or(usize::MAX)
-    });
+        available_channels.sort_by_key(|pill| {
+            buffer_history
+                .iter()
+                .position(|b| {
+                    matches!(
+                        b,
+                        buffer::Upstream::Channel(s, c)
+                            if s == &pill.server && c == &pill.channel
+                    )
+                })
+                .unwrap_or(usize::MAX)
+        });
+    }
 
     let text_input = show_text_input.then(|| {
         input_view::view(
@@ -511,10 +506,10 @@ pub fn view<'a>(
             our_user.as_ref(),
             None,
             false,
-            true,
+            state.right_panel.show_recents_bar,
             Some(query.to_string()),
             vec![],
-            shared_channels,
+            available_channels,
             &state.server,
             registry,
             config,
@@ -1383,7 +1378,7 @@ impl Query {
                 }
                 super::right_panel::Action::BlurSearch => {
                     self.right_panel.search_focused = false;
-                    (Task::none(), None)
+                    (self.focus(), None)
                 }
                 super::right_panel::Action::SelectEmojiCategory(cat) => {
                     self.right_panel.emoji_category = cat;
@@ -2207,11 +2202,14 @@ impl Query {
                 (Task::none(), None)
             }
             Message::WakeGraphicalInbox(ch) => {
-                let was_hidden = !self.graphical_inbox_visible;
-                self.graphical_inbox_visible = true;
-                if was_hidden && let Some(c) = ch {
-                    self.input_view.insert_text(&c.to_string());
+                if self.right_panel.search_focused
+                    || self.input_view.is_editing_nick()
+                {
+                    return (Task::none(), None);
                 }
+                self.graphical_inbox_visible = true;
+                let wake_task =
+                    self.input_view.wake_and_focus(ch).map(Message::InputView);
                 let hide_task = if self.graphical_inbox_hovered {
                     Task::none()
                 } else {
@@ -2225,7 +2223,7 @@ impl Query {
                         },
                     )
                 };
-                (Task::batch([self.focus(), hide_task]), None)
+                (Task::batch([wake_task, hide_task]), None)
             }
             Message::GraphicalInboxHoverEnter => {
                 self.graphical_inbox_hovered = true;

@@ -1094,6 +1094,29 @@ impl Buffer {
                     logs::Event::OpenServerStatus(server) => {
                         Event::OpenServerStatus(server)
                     }
+                    logs::Event::OpenBuffer(upstream) => match upstream {
+                        buffer::Upstream::Server(srv) => {
+                            Event::OpenServerStatus(srv)
+                        }
+                        buffer::Upstream::Channel(srv, ch) => {
+                            Event::OpenBuffers(
+                                srv,
+                                vec![(
+                                    Target::Channel(ch),
+                                    BufferAction::ReplacePane,
+                                )],
+                            )
+                        }
+                        buffer::Upstream::Query(srv, q) => {
+                            Event::OpenBuffers(
+                                srv,
+                                vec![(
+                                    Target::Query(q),
+                                    BufferAction::ReplacePane,
+                                )],
+                            )
+                        }
+                    },
                 });
 
                 (command.map(Message::Logs), event)
