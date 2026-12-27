@@ -101,7 +101,7 @@ impl Empty {
     pub fn update(
         &mut self,
         message: Message,
-        clients: &mut data::client::Map,
+        _clients: &mut data::client::Map,
         storage: &mut storage::Manager,
     ) -> (Task<Message>, Option<Event>) {
         match message {
@@ -270,6 +270,20 @@ impl Empty {
                     crate::screen::dashboard::toggle_app_lang();
                     (Task::none(), None)
                 }
+                action @ (super::right_panel::Action::AiEntryChanged { .. }
+                | super::right_panel::Action::AiEntryFocused { .. }
+                | super::right_panel::Action::AiEntryAddAfter(_)
+                | super::right_panel::Action::AiEntryRemove(_)
+                | super::right_panel::Action::AiEntrySelectAll { .. }
+                | super::right_panel::Action::AiEntryPaste { .. }
+                | super::right_panel::Action::AiEntryPasted { .. }
+                | super::right_panel::Action::AiEntryCopy { .. }) => {
+                    if let Some(task) = self.right_panel.handle_ai_action(&action) {
+                        (task.map(Message::RightPanel), None)
+                    } else {
+                        (Task::none(), None)
+                    }
+                }
                 }
             }
             Message::ScrollToManual(y) => (
@@ -321,7 +335,11 @@ impl Empty {
     }
 
     pub fn focus(&self) -> Task<Message> {
-        iced::widget::operation::focus(self.right_panel.search_id.clone())
+        if let Some(id) = self.right_panel.focused_input_id() {
+            iced::widget::operation::focus(id)
+        } else {
+            iced::widget::operation::focus(self.right_panel.search_id.clone())
+        }
     }
 }
 

@@ -111,6 +111,7 @@ pub fn url(theme: &Theme) -> Option<FontStyle> {
     theme.styles().buffer.url.font_style
 }
 
+#[allow(dead_code)]
 pub fn log_level(theme: &Theme, log_level: log::Level) -> Option<FontStyle> {
     match log_level {
         log::Level::Error => theme.styles().text.error.font_style,

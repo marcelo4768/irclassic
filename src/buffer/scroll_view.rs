@@ -35,11 +35,61 @@ use super::message_focus::{
 use super::{context_menu, input_view};
 use crate::widget::user_display::UserDisplay;
 use crate::widget::{Element, decorate, notify_visibility};
-use crate::{Theme, buffer, font, theme};
+use crate::{Theme, buffer, font, icon, theme};
 
 const SCROLL_TO_TIMEOUT: Duration = Duration::from_millis(300);
 /// Pages of off-screen messages to keep rendered above and below the viewport
 const BUFFER_PAGES: usize = 3;
+
+/// Trunca un mensaje a las primeras `max_lines` líneas visuales (ancho `max_text_width`),
+/// recortando la última línea por palabras si es necesario.
+pub fn truncate_message_lines(
+    text: &str,
+    max_lines: usize,
+    max_text_width: f32,
+    font_config: &data::config::Font,
+) -> String {
+    let mut out: Vec<String> = Vec::new();
+    let mut used: usize = 0;
+
+    for part in text.split('\n') {
+        let part = part.trim_end();
+        let w = font::width_from_str(part, font_config);
+        let lines = ((w / max_text_width).ceil() as usize).max(1);
+
+        if used + lines <= max_lines {
+            out.push(part.to_string());
+            used += lines;
+            if used >= max_lines {
+                break;
+            }
+            continue;
+        }
+
+        let remaining = max_lines.saturating_sub(used).max(1);
+        let budget = (max_text_width * remaining as f32 - 12.0).max(20.0);
+        let approx_chars = ((budget / w.max(1.0)) * part.chars().count() as f32).floor() as usize;
+        let cut_byte = part
+            .char_indices()
+            .nth(approx_chars)
+            .map(|(i, _)| i)
+            .unwrap_or(part.len());
+        let mut piece = part[..cut_byte].trim_end();
+        if let Some(pos) = piece.rfind(char::is_whitespace) {
+            if piece.len() - pos - 1 <= 12 {
+                piece = &piece[..pos];
+            }
+        }
+        let mut piece = piece.to_string();
+        if cut_byte < part.len() {
+            piece.push('…');
+        }
+        out.push(piece);
+        break;
+    }
+
+    out.join("\n")
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ScrollAnchor {
@@ -74,7 +124,7 @@ pub enum Message {
     },
     ContextMenu(context_menu::Message),
     Translated(history::Id, String),
-    ToggleAutoLang,
+    AutoTranslated(history::Id, Option<String>),
     Link(message::Link),
     ImagePreview(Image),
     AnimatePreview(crate::widget::animated_image::hover::Request),
@@ -102,6 +152,7 @@ pub enum Message {
         msgid: Option<message::Id>,
         slot: Option<usize>,
     },
+    ToggleBubbleExpand(history::Id),
     Reacted {
         msgid: message::Id,
         text: Cow<'static, str>,
@@ -170,6 +221,41 @@ pub trait LayoutMessage<'a> {
         focused_component: Option<&FocusedComponent>,
         focus_menu: Option<&'a FocusMenu>,
         translated_text: Option<&'a str>,
+    ) -> Option<Element<'a, Message>> {
+        self.format_with_truncation(
+            message,
+            right_alignment_widths,
+            hide_timestamp,
+            hide_nickname,
+            visible_for_source,
+            visible_url_messages,
+            hovered_preview,
+            hovered_reply,
+            channels_context,
+            focused_component,
+            focus_menu,
+            translated_text,
+            None,
+        )
+    }
+
+    fn format_with_truncation(
+        &self,
+        message: &'a data::MessageDisplay,
+        right_alignment_widths: Option<RightAlignmentWidths>,
+        hide_timestamp: bool,
+        hide_nickname: bool,
+        visible_for_source: Option<
+            &impl Fn(&Preview, &message::Source) -> bool,
+        >,
+        visible_url_messages: &HashMap<history::Id, Vec<url::Url>>,
+        hovered_preview: Option<(history::Id, usize)>,
+        hovered_reply: Option<history::Id>,
+        channels_context: &'a dyn context_menu::ChannelsContext,
+        focused_component: Option<&FocusedComponent>,
+        focus_menu: Option<&'a FocusMenu>,
+        translated_text: Option<&'a str>,
+        truncate_body_lines: Option<usize>,
     ) -> Option<Element<'a, Message>>;
 }
 
@@ -182,7 +268,7 @@ where
         bool,
     ) -> Option<Element<'a, Message>>,
 {
-    fn format(
+    fn format_with_truncation(
         &self,
         message: &'a data::MessageDisplay,
         right_alignment_widths: Option<RightAlignmentWidths>,
@@ -198,6 +284,7 @@ where
         _focused_component: Option<&FocusedComponent>,
         _focus_menu: Option<&'a FocusMenu>,
         _translated_text: Option<&'a str>,
+        _truncate_body_lines: Option<usize>,
     ) -> Option<Element<'a, Message>> {
         self(
             message,
@@ -693,6 +780,10 @@ pub fn view<'a>(
         let formatted_items: Vec<(
             &'a data::MessageDisplay,
             bool,
+            bool,
+            bool,
+            Option<&'a FocusedComponent>,
+            Option<&'a FocusMenu>,
             Element<'a, Message>,
         )> = messages
             .iter()
@@ -806,7 +897,17 @@ pub fn view<'a>(
                                     .get(message.history_id())
                                     .map(String::as_str),
                             )
-                            .map(|element| (message, is_consecutive, element)),
+                            .map(|element| {
+                                (
+                                    message,
+                                    is_consecutive,
+                                    hide_timestamp,
+                                    hide_nickname,
+                                    focused_component,
+                                    focus_menu,
+                                    element,
+                                )
+                            }),
                     )
                 },
             )
@@ -815,21 +916,50 @@ pub fn view<'a>(
 
         // 2. En modo Top (solo fuera de Terminal Mode), agrupamos los mensajes consecutivos en una burbuja
         if !terminal && config.buffer.nickname.alignment.is_top() {
+            #[derive(Clone, Copy)]
+            struct FormatMeta<'m> {
+                hide_timestamp: bool,
+                hide_nickname: bool,
+                focused_component: Option<&'m FocusedComponent>,
+                focus_menu: Option<&'m FocusMenu>,
+            }
+            struct GroupItem<'m> {
+                message: &'m data::MessageDisplay,
+                msg_lines: usize,
+                element: Element<'m, Message>,
+                meta: FormatMeta<'m>,
+            }
+
             let mut groups: Vec<(
                 &'a data::MessageDisplay,
                 &'a data::MessageDisplay,
                 usize,
-                Vec<Element<'a, Message>>,
+                Vec<GroupItem<'a>>,
             )> = Vec::new();
 
-            for (message, is_consecutive, element) in formatted_items {
+            let font_px = config
+                .font
+                .size
+                .map_or(theme::TEXT_SIZE, f32::from);
+            let max_bubble_width = (state.pane_size.width * 0.78).max(220.0);
+            let max_text_width = (max_bubble_width - 28.0).max(120.0);
+
+            for (message, is_consecutive, hide_timestamp, hide_nickname, focused_component, focus_menu, element) in formatted_items {
                 let is_user_msg =
                     matches!(message.inner.source, message::Source::User(_));
-                let msg_chars = message.inner.text().chars().count();
+                let msg_lines = {
+                    let mut lines: usize = 0;
+                    for part in message.inner.text().split('\n') {
+                        let part = part.trim_end();
+                        let w = font::width_from_str(part, &config.font);
+                        lines += ((w / max_text_width).ceil() as usize).max(1);
+                    }
+                    lines.max(1)
+                };
                 let wrapped = {
                     let is_visible =
                         state.visible_messages.contains(message.history_id());
-                    if is_visible {
+                    let wrapped = if is_visible {
                         notify_visibility(
                             element,
                             0.0,
@@ -845,19 +975,32 @@ pub fn view<'a>(
                             *message.history_id(),
                             Message::EnteredViewport(*message.history_id()),
                         )
-                    }
+                    };
+                    keyed::message(message, wrapped)
+                };
+
+                let item = GroupItem {
+                    message,
+                    msg_lines,
+                    element: wrapped,
+                    meta: FormatMeta {
+                        hide_timestamp,
+                        hide_nickname,
+                        focused_component,
+                        focus_menu,
+                    },
                 };
 
                 if is_consecutive
                     && is_user_msg
-                    && let Some((_, last_msg, max_chars, last_group)) =
+                    && let Some((_, last_msg, total_msg_lines, last_group)) =
                         groups.last_mut()
                 {
                     *last_msg = message;
-                    *max_chars = (*max_chars).max(msg_chars);
-                    last_group.push(wrapped);
+                    *total_msg_lines += msg_lines;
+                    last_group.push(item);
                 } else {
-                    groups.push((message, message, msg_chars, vec![wrapped]));
+                    groups.push((message, message, msg_lines, vec![item]));
                 }
             }
 
@@ -866,7 +1009,7 @@ pub fn view<'a>(
             groups
                 .into_iter()
                 .enumerate()
-                .map(|(idx, (first_msg, last_msg, max_chars, items))| {
+                .map(|(idx, (first_msg, last_msg, total_msg_lines, items))| {
                     let is_action_msg = matches!(
                         first_msg.inner.source,
                         message::Source::Action(_)
@@ -879,15 +1022,7 @@ pub fn view<'a>(
                     let content = if is_bubble_msg {
                         let is_ours = first_msg.inner.is_ours();
 
-                        let col = iced::widget::Column::with_children(items)
-                            .spacing(2)
-                            .align_x(if is_ours {
-                                iced::Alignment::End
-                            } else {
-                                iced::Alignment::Start
-                            });
-
-                    let reactions_feature_on =
+                        let reactions_feature_on =
                         crate::screen::dashboard::load_feature_flags().1
                             && !terminal;
                     let bubble_id = *first_msg.history_id();
@@ -897,50 +1032,159 @@ pub fn view<'a>(
                         .clone()
                         .or_else(|| first_msg.inner.id.clone());
 
-                    let base_bubble_body: Element<'a, Message> =
+                    // Colapsable solo cuando el total de líneas de mensaje es >= 5
+                    // (1 a 4 líneas, individual o agrupado, se muestran completas sin botón).
+                    let is_collapsible = is_bubble_msg
+                        && !is_action_msg
+                        && total_msg_lines >= 5;
+                    let is_expanded = state.expanded_bubbles.contains(&bubble_id);
+
+                    let display_items: Vec<Element<'a, Message>> = if !is_expanded && is_collapsible {
+                        // Tomar mensajes cuya suma acumulada no supere 4 (garantizando al menos el primero).
+                        let mut taken: Vec<GroupItem<'a>> = Vec::new();
+                        let mut acc_lines: usize = 0;
+                        for item in items.into_iter() {
+                            if !taken.is_empty() && acc_lines + item.msg_lines > 4 {
+                                break;
+                            }
+                            acc_lines += item.msg_lines;
+                            taken.push(item);
+                            if acc_lines >= 4 {
+                                break;
+                            }
+                        }
+
+                        // Si el primer (y único tomado) mensaje supera 4 líneas, truncar su cuerpo a 4 líneas
+                        // pero conservando la cabecera (nick/insignias/timestamp) formateada.
+                        if taken.len() == 1 && taken[0].msg_lines > 4 {
+                            let item = taken.into_iter().next().unwrap();
+                            let truncated_el: Element<'a, Message> = formatter
+                                .format_with_truncation(
+                                    item.message,
+                                    right_alignment_widths,
+                                    item.meta.hide_timestamp,
+                                    item.meta.hide_nickname,
+                                    visible_for_source.as_ref(),
+                                    &state.visible_url_messages,
+                                    state.hovered_preview,
+                                    state.hover_highlighted_message,
+                                    channels_context,
+                                    item.meta.focused_component,
+                                    item.meta.focus_menu,
+                                    state
+                                        .translations
+                                        .get(item.message.history_id())
+                                        .map(String::as_str),
+                                    Some(4),
+                                )
+                                .unwrap_or(item.element);
+                            vec![truncated_el]
+                        } else {
+                            taken.into_iter().map(|item| item.element).collect()
+                        }
+                    } else {
+                        items.into_iter().map(|item| item.element).collect()
+                    };
+
+                    let base_bubble_body: Element<'a, Message> = {
+                        let col = iced::widget::Column::with_children(display_items)
+                            .spacing(2)
+                            .width(Length::Shrink)
+                            .height(Length::Shrink)
+                            .align_x(if is_ours {
+                                iced::Alignment::End
+                            } else {
+                                iced::Alignment::Start
+                            });
+
                         if !is_action_msg
                             && let Some(ts_str) = config
                                 .buffer
                                 .format_timestamp(&last_msg.time().utc)
                         {
-                            let base_size = config
-                                .font
-                                .size
-                                .map_or(theme::TEXT_SIZE, f32::from);
-
                             let ts_el = container(
                                 crate::widget::selectable_text(ts_str)
-                                    .size(base_size * (17.0 / 24.0))
-                                    .style(
-                                        theme::selectable_text::timestamp,
-                                    )
+                                    .size(font_px * (17.0 / 24.0))
+                                    .style(theme::selectable_text::timestamp)
                                     .font_maybe(
-                                        theme::font_style::timestamp(
-                                            _theme,
-                                        )
-                                        .map(font::get),
+                                        theme::font_style::timestamp(_theme).map(font::get),
                                     ),
-                            );
+                            )
+                            .width(Length::Shrink);
 
-                            if is_ours {
-                                iced::widget::stack![
-                                    col,
-                                    ts_el,
-                                ]
-                                .into()
-                            } else {
-                                iced::widget::stack![
-                                    col,
-                                    iced::widget::right(ts_el),
-                                ]
-                                .into()
-                            }
+                            // Anchor timestamp to the full bubble width (not to the first item width),
+                            // so own bubbles always keep the time at absolute top-left of the bubble
+                            // even when grouped consecutive messages have different widths.
+                            // Other users keep timestamp at top-right.
+                            let ts_layer = container(ts_el)
+                                .width(Length::Fill)
+                                .height(Length::Shrink)
+                                .align_x(if is_ours {
+                                    iced::Alignment::Start
+                                } else {
+                                    iced::Alignment::End
+                                })
+                                .align_y(iced::alignment::Vertical::Top);
+
+                            iced::widget::stack![col, ts_layer].into()
                         } else {
                             col.into()
+                        }
+                    };
+
+                    let bubble_body: Element<'a, Message> = if !is_action_msg
+                        && (reactions_feature_on || is_collapsible)
+                    {
+                        let expand_btn: Option<Element<'a, Message>> = if is_collapsible {
+                            let btn_size = (font_px + 6.0).clamp(22.0, 32.0);
+                            let icon_el = if is_expanded {
+                                icon::chevron_up()
+                            } else {
+                                icon::chevron_down()
+                            }
+                            .size((btn_size * 0.5).max(12.0));
+
+                            let btn = iced::widget::button(
+                                container(icon_el)
+                                    .width(btn_size)
+                                    .height(btn_size)
+                                    .align_x(iced::Alignment::Center)
+                                    .align_y(iced::Alignment::Center),
+                            )
+                            .width(btn_size)
+                            .height(btn_size)
+                            .padding(0)
+                            .style(move |theme: &Theme, status| {
+                                let hovered = matches!(
+                                    status,
+                                    iced::widget::button::Status::Hovered
+                                );
+                                iced::widget::button::Style {
+                                    background: Some(theme.styles().general.background.into()),
+                                    text_color: if hovered {
+                                        iced::Color::WHITE
+                                    } else {
+                                        theme.styles().text.secondary.color
+                                    },
+                                    border: iced::Border {
+                                        radius: (btn_size / 2.0).into(),
+                                        width: 1.5,
+                                        color: if hovered {
+                                            iced::Color::WHITE
+                                        } else {
+                                            theme.styles().buffer.background_text_input
+                                        },
+                                    },
+                                    ..Default::default()
+                                }
+                            })
+                            .on_press(Message::ToggleBubbleExpand(bubble_id));
+                            Some(btn.into())
+                        } else {
+                            None
                         };
 
-                    let bubble_body: Element<'a, Message> =
-                        if reactions_feature_on && !is_action_msg {
+                        let reactions_row: Option<Element<'a, Message>> = if reactions_feature_on {
                             let emojis = state
                                 .bubble_emojis
                                 .get(&bubble_id)
@@ -976,8 +1220,8 @@ pub fn view<'a>(
                                                 .font(font::PRIMARY.clone())
                                                 .style(theme::text::primary),
                                         )
-                                        .width(Length::Fill)
-                                        .height(Length::Fill)
+                                        .width(34)
+                                        .height(34)
                                         .align_x(iced::Alignment::Center)
                                         .align_y(iced::Alignment::Center),
                                     )
@@ -1038,35 +1282,82 @@ if allow_right_add {
     btn.into()
 }
 };
-let mut btns_row = iced::widget::Row::new()
-    .spacing(4)
-    .align_y(iced::Alignment::Center);
-if emojis.is_empty() {
-    btns_row = btns_row.push(make_round_btn("+".to_string(), None, false));
-} else {
-    let can_add_more = emojis.len() < 4;
-    // Los nuevos emojis agregados con clic derecho aparecen hacia la izquierda
-    for (idx, em) in emojis.iter().enumerate().rev() {
-        btns_row = btns_row.push(make_round_btn(
-            em.clone(),
-            Some(idx),
-            can_add_more,
-        ));
-    }
-}
-iced::widget::column![base_bubble_body, btns_row]
-    .spacing(4)
-    .width(Length::Shrink)
-    .align_x(if is_ours {
-        iced::Alignment::Start
-    } else {
-        iced::Alignment::End
-    })
-    .into()
-} else {
-    base_bubble_body
-};
-let max_bubble_width = (state.pane_size.width * 0.78).max(220.0);
+                            let mut btns_row = iced::widget::Row::new()
+                                .spacing(4)
+                                .align_y(iced::Alignment::Center);
+                            if emojis.is_empty() {
+                                btns_row = btns_row.push(make_round_btn("+".to_string(), None, false));
+                            } else {
+                                let can_add_more = emojis.len() < 4;
+                                // Los nuevos emojis agregados con clic derecho aparecen hacia la izquierda
+                                for (idx, em) in emojis.iter().enumerate().rev() {
+                                    btns_row = btns_row.push(make_round_btn(
+                                        em.clone(),
+                                        Some(idx),
+                                        can_add_more,
+                                    ));
+                                }
+                            }
+                            Some(Element::<'a, Message>::from(btns_row))
+                        } else {
+                            None
+                        };
+
+                        // Solo reacciones (no colapsable): preservar layout compacto previo.
+                        if !is_collapsible {
+                            if let Some(btns_row) = reactions_row {
+                                iced::widget::column![base_bubble_body, btns_row]
+                                    .spacing(4)
+                                    .width(Length::Shrink)
+                                    .align_x(if is_ours {
+                                        iced::Alignment::End
+                                    } else {
+                                        iced::Alignment::Start
+                                    })
+                                    .into()
+                            } else {
+                                base_bubble_body
+                            }
+                        } else {
+                            let bottom_row: Element<'a, Message> = match (expand_btn, reactions_row, is_ours) {
+                                (Some(expand), Some(react), false) => {
+                                    // Recibidos: botón expand a la izquierda, reacciones a la derecha.
+                                    iced::widget::row![expand, react]
+                                        .spacing(8)
+                                        .align_y(iced::Alignment::Center)
+                                        .width(Length::Shrink)
+                                        .into()
+                                }
+                                (Some(expand), Some(react), true) => {
+                                    // Propios: reacciones a la izquierda, botón expand a la derecha.
+                                    iced::widget::row![react, expand]
+                                        .spacing(8)
+                                        .align_y(iced::Alignment::Center)
+                                        .width(Length::Shrink)
+                                        .into()
+                                }
+                                (Some(expand), None, _) => iced::widget::row![expand]
+                                    .width(Length::Shrink)
+                                    .into(),
+                                (None, Some(react), _) => iced::widget::row![react]
+                                    .width(Length::Shrink)
+                                    .into(),
+                                (None, None, _) => iced::widget::Space::new().width(Length::Shrink).into(),
+                            };
+
+                            iced::widget::column![base_bubble_body, bottom_row]
+                                .spacing(4)
+                                .width(Length::Shrink)
+                                .align_x(if is_ours {
+                                    iced::Alignment::End
+                                } else {
+                                    iced::Alignment::Start
+                                })
+                                .into()
+                        }
+                    } else {
+                        base_bubble_body
+                    };
 let bubble = container(bubble_body)
     .width(if terminal {
         Length::Fill
@@ -1107,7 +1398,8 @@ let bubble = container(bubble_body)
                             .size
                             .map_or(theme::TEXT_SIZE, f32::from);
                         let est_width =
-                            max_chars as f32 * (font_px * 0.62) + 95.0;
+                            (total_msg_lines as f32 * (font_px * 8.0) + 95.0)
+                                .min(max_bubble_width);
                         let overlaps_buttons = right_panel_hidden
                             && (is_ours
                                 || is_action_msg
@@ -1147,7 +1439,10 @@ let bubble = container(bubble_body)
                         (el, overlaps_buttons, top_pad)
                     } else {
                         (
-                            iced::widget::Column::with_children(items).into(),
+                            iced::widget::Column::with_children(
+                                items.into_iter().map(|item| item.element),
+                            )
+                            .into(),
                             false,
                             0.0,
                         )
@@ -1165,7 +1460,7 @@ let bubble = container(bubble_body)
             // Modo Right / Left: comportamiento original intacto
             formatted_items
                 .into_iter()
-                .scan(last_date, |last_date, (message, _, element)| {
+                .scan(last_date, |last_date, (message, _, _hide_ts, _hide_nick, _focused_component, _focus_menu, element)| {
                     let date = message.time().system_date();
                     *last_date = Some(date);
 
@@ -1337,7 +1632,7 @@ let bubble = container(bubble_body)
             } else {
                 theme::scrollable::primary
             })
-            .smooth_scroll(config.runtime.smooth_scrolling)
+            .smooth_scroll(true)
             .on_scroll(move |scroll| Message::Scrolled {
                 limit,
                 visible_message_range,
@@ -1360,66 +1655,7 @@ let bubble = container(bubble_body)
     let base_scroll: Element<'a, Message> =
         container(scrollable_view).padding(padding::top(8)).into();
 
-    let show_auto_circle = crate::screen::dashboard::load_translate_mode()
-        == crate::screen::dashboard::TranslateMode::Auto
-        && matches!(
-            kind_ref,
-            history::KindRef::Channel(..) | history::KindRef::Query(..)
-        );
-
-    if show_auto_circle {
-        let lang_label = if state.auto_lang_es { "ES" } else { "EN" };
-        let circle_btn = iced::widget::button(
-            container(
-                text(lang_label)
-                    .size(11)
-                    .font(font::PRIMARY.clone())
-                    .style(theme::text::primary),
-            )
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .align_x(iced::Alignment::Center)
-            .align_y(iced::Alignment::Center),
-        )
-        .width(34)
-        .height(34)
-        .padding(0)
-        .style(|theme: &Theme, status| {
-            let hovered =
-                matches!(status, iced::widget::button::Status::Hovered);
-            let yellow = iced::Color::from_rgb8(0xa6, 0x8c, 0x44);
-            iced::widget::button::Style {
-                background: Some(
-                    theme.styles().buffer.background_text_input.into(),
-                ),
-                text_color: theme.styles().text.primary.color,
-                border: iced::Border {
-                    radius: 17.0.into(),
-                    width: 1.5,
-                    color: if hovered {
-                        yellow
-                    } else {
-                        theme.styles().general.border
-                    },
-                },
-                ..Default::default()
-            }
-        })
-        .on_press(Message::ToggleAutoLang);
-
-        iced::widget::stack![
-            base_scroll,
-            container(circle_btn)
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .padding(padding::right(10).bottom(10))
-                .align_x(iced::alignment::Horizontal::Right)
-                .align_y(iced::alignment::Vertical::Bottom),
-        ]
-        .into()
-    } else {
-        base_scroll
-    }
+    base_scroll
 }
 
 #[derive(Debug, Clone)]
@@ -1443,11 +1679,13 @@ pub struct State {
     reply_preview_urls: HashMap<history::Id, Vec<url::Url>>,
     hovered_preview: Option<(history::Id, usize)>,
     translations: HashMap<history::Id, String>,
-    auto_lang_es: bool,
+    pub room_translate_active: bool,
     auto_translating: HashSet<history::Id>,
+    manually_toggled: HashSet<history::Id>,
     hidden_messages: HashSet<history::Id>,
     bubble_emojis: HashMap<history::Id, Vec<String>>,
     pending_reaction_bubble: Option<PendingBubbleReaction>,
+    expanded_bubbles: HashSet<history::Id>,
     pub chat_search_query: Option<String>,
 }
 
@@ -1572,13 +1810,95 @@ impl State {
             reply_preview_urls: HashMap::new(),
             hovered_preview: None,
             translations: HashMap::new(),
-            auto_lang_es: false,
+            room_translate_active: false,
             auto_translating: HashSet::new(),
+            manually_toggled: HashSet::new(),
             hidden_messages: load_hidden_messages(),
             bubble_emojis: load_bubble_emojis(),
             pending_reaction_bubble: None,
+            expanded_bubbles: HashSet::new(),
             chat_search_query: None,
         }
+    }
+
+    pub fn set_room_translate_active(
+        &mut self,
+        active: bool,
+        kind_ref: history::KindRef,
+        models: &model::Manager,
+        config: &Config,
+    ) -> Task<Message> {
+        self.room_translate_active = active;
+        if active {
+            self.auto_translate_pending(kind_ref, models, config)
+        } else {
+            self.translations.clear();
+            self.auto_translating.clear();
+            self.manually_toggled.clear();
+            Task::none()
+        }
+    }
+
+    fn auto_translate_pending(
+        &mut self,
+        kind_ref: history::KindRef,
+        models: &model::Manager,
+        config: &Config,
+    ) -> Task<Message> {
+        if !self.room_translate_active
+            || crate::screen::dashboard::load_translate_mode()
+                != crate::screen::dashboard::TranslateMode::On
+            || crate::screen::dashboard::load_translate_behavior()
+                != crate::screen::dashboard::TranslateBehavior::Auto
+            || !matches!(
+                kind_ref,
+                history::KindRef::Channel(..) | history::KindRef::Query(..)
+            )
+        {
+            return Task::none();
+        }
+
+        let Some(model::View {
+            old_messages,
+            new_messages,
+            ..
+        }) = models.view(kind_ref, &self.limit, config)
+        else {
+            return Task::none();
+        };
+
+        let tasks: Vec<Task<Message>> = old_messages
+            .iter()
+            .copied()
+            .chain(new_messages.iter().copied())
+            .filter(|m| {
+                !m.inner.is_ours()
+                    && matches!(
+                        m.inner.source,
+                        message::Source::User(_)
+                            | message::Source::Action(Some(_))
+                    )
+            })
+            .filter_map(|m| {
+                let id = *m.history_id();
+                let raw = m.inner.text().into_owned();
+                if raw.trim().is_empty()
+                    || self.translations.contains_key(&id)
+                    || self.manually_toggled.contains(&id)
+                    || !self.auto_translating.insert(id)
+                {
+                    return None;
+                }
+                Some(Task::perform(
+                    async move {
+                        input_view::translate_local(&raw, "en", "es").await
+                    },
+                    move |translated| Message::AutoTranslated(id, translated),
+                ))
+            })
+            .collect();
+
+        Task::batch(tasks)
     }
 
     pub fn update(
@@ -1786,7 +2106,8 @@ impl State {
                 ) = message
                 {
                     // Recolectar todos los mensajes consecutivos del mismo autor en esta burbuja
-                    let mut group_messages: Vec<(history::Id, String)> = vec![];
+                    let mut group_messages: Vec<(history::Id, String, bool)> =
+                        vec![];
 
                     if let Some(model::View {
                         old_messages,
@@ -1836,6 +2157,7 @@ impl State {
                                     group_messages.push((
                                         *m.history_id(),
                                         msg_text.into_owned(),
+                                        m.inner.is_ours(),
                                     ));
                                 }
                             }
@@ -1843,23 +2165,42 @@ impl State {
                     }
 
                     if group_messages.is_empty() {
-                        group_messages.push((history_id, text));
+                        group_messages.push((history_id, text, false));
                     }
 
                     // Si alguno ya estaba traducido, restaurar toda la burbuja al original
                     if group_messages
                         .iter()
-                        .any(|(id, _)| self.translations.contains_key(id))
+                        .any(|(id, _, _)| self.translations.contains_key(id))
                     {
-                        for (id, _) in &group_messages {
+                        for (id, _, _) in &group_messages {
                             self.translations.remove(id);
+                            self.auto_translating.remove(id);
+                            if self.room_translate_active {
+                                self.manually_toggled.insert(*id);
+                            }
                         }
                         return (Task::none(), None);
                     }
 
+                    if self.room_translate_active {
+                        for (id, _, _) in &group_messages {
+                            self.manually_toggled.insert(*id);
+                            self.auto_translating.remove(id);
+                        }
+                    }
+
                     let tasks = group_messages
                         .into_iter()
-                        .map(|(msg_id, msg_text)| {
+                        .map(|(msg_id, msg_text, is_ours)| {
+                            if is_ours
+                                && let Some(original) =
+                                    input_view::original_spanish_for(&msg_text)
+                            {
+                                return Task::done(Message::Translated(
+                                    msg_id, original,
+                                ));
+                            }
                             Task::perform(
                                 async move {
                                     input_view::translate_local(
@@ -1901,61 +2242,23 @@ impl State {
             }
             Message::Translated(history_id, translated) => {
                 self.auto_translating.remove(&history_id);
-                if crate::screen::dashboard::load_translate_mode()
-                    != crate::screen::dashboard::TranslateMode::Auto
-                    || self.auto_lang_es
-                {
-                    self.translations.insert(history_id, translated);
-                }
+                self.translations.insert(history_id, translated);
             }
-            Message::ToggleAutoLang => {
-                if matches!(kind_ref, history::KindRef::Server(..)) {
+            Message::AutoTranslated(history_id, translated) => {
+                let active = self.room_translate_active
+                    && crate::screen::dashboard::load_translate_mode()
+                        == crate::screen::dashboard::TranslateMode::On
+                    && crate::screen::dashboard::load_translate_behavior()
+                        == crate::screen::dashboard::TranslateBehavior::Auto;
+                if !active || self.manually_toggled.contains(&history_id) {
+                    self.auto_translating.remove(&history_id);
                     return (Task::none(), None);
                 }
-                self.auto_lang_es = !self.auto_lang_es;
-                if !self.auto_lang_es {
-                    self.translations.clear();
-                    self.auto_translating.clear();
-                    return (Task::none(), None);
-                }
-                if let Some(model::View {
-                    old_messages,
-                    new_messages,
-                    ..
-                }) = models.view(kind_ref, &self.limit, config)
-                {
-                    let tasks: Vec<Task<Message>> = old_messages
-                        .iter()
-                        .copied()
-                        .chain(new_messages.iter().copied())
-                        .filter(|m| {
-                            !m.inner.is_ours()
-                                && matches!(
-                                    m.inner.source,
-                                    message::Source::User(_)
-                                        | message::Source::Action(Some(_))
-                                )
-                        })
-                        .filter_map(|m| {
-                            let id = *m.history_id();
-                            let raw = m.inner.text().into_owned();
-                            if raw.trim().is_empty()
-                                || self.translations.contains_key(&id)
-                                || !self.auto_translating.insert(id)
-                            {
-                                return None;
-                            }
-                            Some(Task::perform(
-                                async move {
-                                    input_view::translate_local(&raw, "en", "es")
-                                        .await
-                                        .unwrap_or(raw)
-                                },
-                                move |tr| Message::Translated(id, tr),
-                            ))
-                        })
-                        .collect();
-                    return (Task::batch(tasks), None);
+                if let Some(translated) = translated {
+                    self.auto_translating.remove(&history_id);
+                    if !self.translations.contains_key(&history_id) {
+                        self.translations.insert(history_id, translated);
+                    }
                 }
             }
             Message::Link(message::Link::Channel(
@@ -2268,6 +2571,10 @@ impl State {
             }
             Message::EnteredViewport(history_id) => {
                 self.visible_messages.insert(history_id);
+                let task = self.auto_translate_pending(
+                    kind_ref, models, config,
+                );
+                return (task, None);
             }
             Message::ExitedViewport(history_id) => {
                 self.visible_messages.remove(&history_id);
@@ -2337,6 +2644,11 @@ impl State {
 
                     storage.set_model_limit(kind_ref.into(), self.limit);
                 }
+
+                let task = self.auto_translate_pending(
+                    kind_ref, models, config,
+                );
+                return (task, None);
             }
             Message::ImagePreview(image) => {
                 return (Task::none(), Some(Event::ImagePreview(image)));
@@ -2429,6 +2741,8 @@ impl State {
                 }
 
                 let event = preview_changed.then_some(Event::PreviewChanged);
+                let auto_task =
+                    self.auto_translate_pending(kind_ref, models, config);
 
                 if let Some(ScrollTo { key, state, .. }) = &mut self.scroll_to
                     && !matches!(state, ScrollToState::Scrolling)
@@ -2448,12 +2762,14 @@ impl State {
                     let scroll_to =
                         find_scroll_to(self.scrollable.clone(), *key);
 
-                    return (scroll_to, event);
+                    return (Task::batch([scroll_to, auto_task]), event);
                 }
 
-                if let Some(event) = event {
-                    return (Task::none(), Some(event));
+                if event.is_some() {
+                    return (auto_task, event);
                 }
+
+                return (auto_task, None);
             }
             Message::OpenBubbleEmojiPicker {
                 history_id,
@@ -2466,6 +2782,11 @@ impl State {
                     slot,
                 });
                 return (Task::none(), Some(Event::OpenEmojiReactionPicker));
+            }
+            Message::ToggleBubbleExpand(history_id) => {
+                if !self.expanded_bubbles.insert(history_id) {
+                    self.expanded_bubbles.remove(&history_id);
+                }
             }
             Message::Reacted { msgid, text } => {
                 if let Some(history_update) =
@@ -3546,12 +3867,18 @@ mod correct_viewport {
     use super::{Message, keyed};
     use crate::widget::{Element, Renderer, decorate};
 
+    /// Ventana de gracia tras eventos de rueda/touchpad para no corregir el anclaje
+    /// mientras el scroll suave sigue en movimiento.
+    const POINTER_SCROLL_GRACE: std::time::Duration =
+        std::time::Duration::from_millis(300);
+
     #[derive(Debug, Default)]
     struct State {
         hit: Option<keyed::Hit>,
         published: Option<keyed::Key>,
         scrolled_to: bool,
         previous_corrections: [Option<Correction>; 3],
+        last_pointer_scroll: Option<std::time::Instant>,
     }
 
     impl State {
@@ -3658,10 +3985,32 @@ mod correct_viewport {
                         iced::Event::Window(iced::window::Event::RedrawRequested(_))
                     );
 
+                    // No corregir el anclaje mientras se procesan eventos de
+                    // rueda/touchpad o durante la inercia inmediata del scroll suave.
+                    if matches!(
+                        event,
+                        iced::Event::Mouse(
+                            iced::mouse::Event::WheelScrolled { .. }
+                        ) | iced::Event::Touch(_)
+                    ) {
+                        state.last_pointer_scroll = Some(std::time::Instant::now());
+                    }
+                    let pointer_scroll_active = match state.last_pointer_scroll {
+                        Some(at) if at.elapsed() < POINTER_SCROLL_GRACE => true,
+                        Some(_) => {
+                            state.last_pointer_scroll = None;
+                            false
+                        }
+                        None => false,
+                    };
+
                     // Check if top-of-viewport element has shifted since we
                     // last scrolled and adjust
-                    if let (true, true, Some(old)) = (enabled, is_redraw, &state.hit)
-                        && let Some(key) = resolve(old.key, old.time)
+                    if let (true, true, Some(old)) = (
+                        enabled && !pointer_scroll_active,
+                        is_redraw,
+                        &state.hit,
+                    ) && let Some(key) = resolve(old.key, old.time)
                     {
                         let hit = Arc::new(Mutex::new(None));
 

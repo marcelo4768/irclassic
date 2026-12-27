@@ -140,6 +140,7 @@ pub fn set(config: &config::Font) {
 
 /// Force every text role to the platform monospace family. Used by the
 /// terminal skin; restore the configured font with [`set`] afterwards.
+#[allow(dead_code)]
 pub fn set_monospace() {
     let mono = font::Font::MONOSPACE;
 

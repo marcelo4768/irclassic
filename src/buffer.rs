@@ -1202,6 +1202,7 @@ impl Buffer {
                 is_focused,
                 sidebar,
                 channels_context,
+                buffer_history,
             )
             .map(Message::Server),
             Buffer::Query(state) => query::view(
@@ -1752,14 +1753,17 @@ impl Buffer {
 
     pub fn is_nicklist_search_focused(&self) -> bool {
         match self {
-            Buffer::Empty(state) => state.right_panel.search_focused,
+            Buffer::Empty(state) => state.right_panel.is_any_input_focused(),
             Buffer::Channel(state) => {
                 state.nicklist_search_focused
-                    || state.right_panel.search_focused
+                    || state.right_panel.is_any_input_focused()
             }
-            Buffer::Query(state) => state.right_panel.search_focused,
-            Buffer::Server(state) => state.right_panel.search_focused,
-            Buffer::ConfigEditor(state) => state.right_panel.search_focused,
+            Buffer::Query(state) => state.right_panel.is_any_input_focused(),
+            Buffer::Server(state) => state.right_panel.is_any_input_focused(),
+            Buffer::ConfigEditor(state) => {
+                state.right_panel.is_any_input_focused()
+            }
+            Buffer::Logs(state) => state.right_panel.is_any_input_focused(),
             _ => false,
         }
     }

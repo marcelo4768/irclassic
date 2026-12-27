@@ -97,9 +97,10 @@ pub fn view<'a>(
     previews: &'a preview::Collection,
     config: &'a Config,
     theme: &'a Theme,
-    is_focused: bool,
+    _is_focused: bool,
     sidebar: &'a crate::screen::dashboard::sidebar::Sidebar,
     channels_context: &'a dyn context_menu::ChannelsContext,
+    buffer_history: &'a std::collections::VecDeque<buffer::Upstream>,
 ) -> Element<'a, Message> {
     let chantypes = clients.get_server_chantypes_or_default(&state.server);
     let prefix = clients.get_server_prefix_or_default(&state.server);
@@ -394,6 +395,19 @@ pub fn view<'a>(
                 });
             }
         }
+
+        available_channels.sort_by_key(|pill| {
+            buffer_history
+                .iter()
+                .position(|b| {
+                    matches!(
+                        b,
+                        buffer::Upstream::Channel(s, c)
+                            if s == &pill.server && c == &pill.channel
+                    )
+                })
+                .unwrap_or(usize::MAX)
+        });
     }
 
     let text_input = show_text_input.then(|| {
@@ -439,7 +453,7 @@ pub fn view<'a>(
     .map(Message::RightPanel);
 
     let terminal = crate::screen::dashboard::terminal_skin_enabled();
-    let line_skin = crate::screen::dashboard::line_skin_enabled();
+    let _line_skin = crate::screen::dashboard::line_skin_enabled();
     let show_chat_line = crate::screen::dashboard::load_chat_border_line()
         || matches!(
             crate::screen::dashboard::load_wallpaper_mode(),
@@ -981,6 +995,20 @@ impl Server {
                 crate::screen::dashboard::toggle_app_lang();
                 (Task::none(), None)
             }
+            action @ (super::right_panel::Action::AiEntryChanged { .. }
+            | super::right_panel::Action::AiEntryFocused { .. }
+            | super::right_panel::Action::AiEntryAddAfter(_)
+            | super::right_panel::Action::AiEntryRemove(_)
+            | super::right_panel::Action::AiEntrySelectAll { .. }
+            | super::right_panel::Action::AiEntryPaste { .. }
+            | super::right_panel::Action::AiEntryPasted { .. }
+            | super::right_panel::Action::AiEntryCopy { .. }) => {
+                if let Some(task) = self.right_panel.handle_ai_action(&action) {
+                    (task.map(Message::RightPanel), None)
+                } else {
+                    (Task::none(), None)
+                }
+            }
                 }
             }
 
@@ -1155,15 +1183,30 @@ impl Server {
                         );
                         (Task::batch([command, self.focus()]), None)
                     }
+                    Some(input_view::Event::OpenChannel(srv, ch)) => (
+                        command,
+                        Some(Event::OpenBuffers(
+                            srv,
+                            vec![(
+                                Target::Channel(ch),
+                                BufferAction::ReplacePane,
+                            )],
+                        )),
+                    ),
+                    Some(input_view::Event::CloseChannel(srv, ch)) => {
+                        (command, Some(Event::CloseChannel(srv, ch)))
+                    }
+                    Some(input_view::Event::OpenQuery(srv, q)) => {
+                        (command, Some(Event::OpenQuery(srv, q)))
+                    }
+                    Some(input_view::Event::CloseQuery(srv, q)) => {
+                        (command, Some(Event::CloseQuery(srv, q)))
+                    }
                     Some(
                         input_view::Event::NavigateFocus(..)
                         | input_view::Event::ExitFocus
                         | input_view::Event::FocusAction(_),
                     )
-                    | Some(input_view::Event::OpenChannel(_, _))
-                    | Some(input_view::Event::CloseChannel(_, _))
-                    | Some(input_view::Event::OpenQuery(_, _))
-                    | Some(input_view::Event::CloseQuery(_, _))
                     | None => (command, None),
                     Some(input_view::Event::TogglePanelEmojis) => {
                         (Task::batch([command, self.focus()]), None)
@@ -1289,6 +1332,9 @@ impl Server {
                             (Task::batch([command, reset_scroll]), None)
                         }
                     }
+                    Some(input_view::Event::ToggleRoomTranslate(_)) => {
+                        (command, None)
+                    }
 
                 }
             }
@@ -1363,16 +1409,13 @@ impl Server {
                 }
             }
             Message::WakeGraphicalInbox(ch) => {
-                let was_hidden = !self.graphical_inbox_visible;
                 self.graphical_inbox_visible = true;
-
-                if was_hidden && let Some(c) = ch {
-                    let s = c.to_string();
-                    self.input_view.insert_text(&s);
-                }
-
+                let wake_task = self
+                    .input_view
+                    .wake_and_focus(ch)
+                    .map(Message::InputView);
                 let hide_task = self.schedule_inbox_hide();
-                (Task::batch([self.focus(), hide_task]), None)
+                (Task::batch([wake_task, hide_task]), None)
             }
             Message::GraphicalInboxHoverEnter => {
                 self.graphical_inbox_hovered = true;
@@ -1397,8 +1440,8 @@ impl Server {
     }
 
     pub fn focus(&self) -> Task<Message> {
-        if self.right_panel.search_focused {
-            iced::widget::operation::focus(self.right_panel.search_id.clone())
+        if let Some(id) = self.right_panel.focused_input_id() {
+            iced::widget::operation::focus(id)
         } else {
             self.input_view.focus().map(Message::InputView)
         }

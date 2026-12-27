@@ -19,7 +19,7 @@ use crate::widget::{
     Element, Renderer, color_dot, context_menu, decorate, double_pass, image,
     selectable_rich_text, selectable_text, text,
 };
-use crate::{Theme, font, icon, theme, widget};
+use crate::{Theme, font, icon, theme};
 
 #[derive(Clone)]
 pub struct UserContext<'a> {
@@ -1483,6 +1483,7 @@ pub fn timestamp<'a>(
     .into()
 }
 
+#[allow(dead_code)]
 pub fn not_sent_message<'a>(
     content: impl Into<Element<'a, Message>>,
     time: &'a message::Time,

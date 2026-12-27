@@ -2960,6 +2960,7 @@ dependencies = [
  "reqwest",
  "rfd",
  "rodio",
+ "serde",
  "serde_json",
  "signal-hook",
  "strsim 0.11.1",

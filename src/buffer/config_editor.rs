@@ -151,6 +151,9 @@ impl ConfigEditor {
     }
 
     pub fn focus(&self) -> Task<Message> {
+        if let Some(id) = self.right_panel.focused_input_id() {
+            return operation::focus(id);
+        }
 
         let id = self.id.clone();
 
@@ -425,6 +428,22 @@ impl ConfigEditor {
                     }
                     Action::PanelSetting(ps) => {
                         (Task::none(), Some(Event::PanelSetting(ps)))
+                    }
+                    action @ (Action::AiEntryChanged { .. }
+                    | Action::AiEntryFocused { .. }
+                    | Action::AiEntryAddAfter(_)
+                    | Action::AiEntryRemove(_)
+                    | Action::AiEntrySelectAll { .. }
+                    | Action::AiEntryPaste { .. }
+                    | Action::AiEntryPasted { .. }
+                    | Action::AiEntryCopy { .. }) => {
+                        if let Some(task) =
+                            self.right_panel.handle_ai_action(&action)
+                        {
+                            (task.map(Message::RightPanel), None)
+                        } else {
+                            (Task::none(), None)
+                        }
                     }
                     _ => (Task::none(), None),
                 }

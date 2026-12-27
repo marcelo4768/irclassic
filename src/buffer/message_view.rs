@@ -28,8 +28,7 @@ use hashbrown::{HashMap, HashSet};
 use iced::Length::Fit;
 use iced::widget::text::LineHeight;
 use iced::widget::{
-    Space, button, center, column, container, mouse_area, row, rule, space,
-    stack, text,
+    Space, button, center, column, container, mouse_area, row, rule, stack, text,
 };
 use iced::{Color, Length, alignment, padding};
 use jiff::{SignedDuration, Timestamp};
@@ -95,6 +94,7 @@ pub struct ChannelQueryLayout<'a> {
     pub can_send_unreactions: bool,
     pub can_redact: bool,
     pub our_nick: Option<&'a Nick>,
+    #[allow(dead_code)]
     pub connected: bool,
     pub server: &'a Server,
     pub theme: &'a Theme,
@@ -625,6 +625,7 @@ impl<'a> ChannelQueryLayout<'a> {
         channels_context: &'a dyn context_menu::ChannelsContext,
         focused_component: Option<&FocusedComponent>,
         translated_text: Option<&'a str>,
+        truncate_body_lines: Option<usize>,
     ) -> (
         Option<Element<'a, Message>>,
         Element<'a, Message>,
@@ -820,6 +821,29 @@ impl<'a> ChannelQueryLayout<'a> {
                         None,
                     )))
                     .into(),
+                    vec![],
+                )
+            } else if let Some(max_lines) = truncate_body_lines {
+                let text_size =
+                    self.config.font.size.map_or(theme::TEXT_SIZE, f32::from);
+                // Approximate text width budget: use a conservative width based on font size.
+                // The exact bubble width is controlled by scroll_view; this is only for line wrapping.
+                let approx_max_text_width = (text_size * 35.0).max(180.0);
+                let truncated = crate::buffer::scroll_view::truncate_message_lines(
+                    &message.inner.text(),
+                    max_lines,
+                    approx_max_text_width,
+                    &self.config.font,
+                );
+                (
+                    selectable_text(truncated)
+                        .size(text_size)
+                        .line_height(theme::line_height(&self.config.font))
+                        .style(message_style)
+                        .font_maybe(
+                            message_font_style(self.theme).map(font::get),
+                        )
+                        .into(),
                     vec![],
                 )
             } else if let Some(translated) = translated_text {
@@ -1268,7 +1292,7 @@ impl<'a> ChannelQueryLayout<'a> {
 }
 
 impl<'a> LayoutMessage<'a> for ChannelQueryLayout<'a> {
-    fn format(
+    fn format_with_truncation(
         &self,
         message: &'a message::MessageDisplay,
         right_alignment_widths: Option<RightAlignmentWidths>,
@@ -1284,6 +1308,7 @@ impl<'a> LayoutMessage<'a> for ChannelQueryLayout<'a> {
         focused_component: Option<&FocusedComponent>,
         focus_menu: Option<&'a FocusMenu>,
         translated_text: Option<&'a str>,
+        truncate_body_lines: Option<usize>,
     ) -> Option<Element<'a, Message>> {
         if self.not_sent(&message.inner) {
             return None;
@@ -1321,12 +1346,14 @@ impl<'a> LayoutMessage<'a> for ChannelQueryLayout<'a> {
         let right_alignment_middle_width = right_alignment_widths
             .map(|right_alignment_widths| right_alignment_widths.middle);
 
+        let is_truncated = truncate_body_lines.is_some();
         let (
             message_has_urls,
             enumerated_previews,
             hidden_fragments,
             is_visible_url_message,
-        ) = if self.previews_enabled(&message.inner)
+        ) = if !is_truncated
+            && self.previews_enabled(&message.inner)
             && let message::Content::Fragments(fragments) =
                 &message.inner.content
         {
@@ -1395,7 +1422,7 @@ impl<'a> LayoutMessage<'a> for ChannelQueryLayout<'a> {
             (false, vec![], vec![], false)
         };
 
-        let reply_nick_to_strip = self.reply_nick_to_strip(message);
+        let reply_nick_to_strip = if is_truncated { None } else { self.reply_nick_to_strip(message) };
 
         let (middle, content, after_content): (
             Option<Element<'a, Message>>,
@@ -1412,6 +1439,7 @@ impl<'a> LayoutMessage<'a> for ChannelQueryLayout<'a> {
                 channels_context,
                 focused_component,
                 translated_text,
+                truncate_body_lines,
             )),
             message::Source::Server(server_message) => {
                 Some(self.format_server_message(
@@ -1812,7 +1840,9 @@ impl<'a> LayoutMessage<'a> for ChannelQueryLayout<'a> {
                     .into()
             };
 
-        let message_element = if let Some(reply_row) = self.reply_line(
+        let message_element = if is_truncated {
+            message_element
+        } else if let Some(reply_row) = self.reply_line(
             message,
             right_alignment_middle_width,
             hovered_reply,
@@ -1823,7 +1853,7 @@ impl<'a> LayoutMessage<'a> for ChannelQueryLayout<'a> {
         };
 
         Some(message_element)
-    } // <-- Cierra `fn format`
+    } // <-- Cierra `fn format_with_truncation`
 } // <-- Cierra `impl LayoutMessage for ChannelQueryLayout`
 
 impl<'a> ChannelQueryLayout<'a> {

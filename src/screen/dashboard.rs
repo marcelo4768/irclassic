@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 use std::ops::RangeInclusive;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use std::{convert, slice};
 
@@ -1344,7 +1344,6 @@ pub fn load_custom_chat_colors() -> (String, String, String) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TranslateMode {
     On,
-    Auto,
     Off,
 }
 
@@ -1352,15 +1351,13 @@ impl TranslateMode {
     pub fn label(self) -> &'static str {
         match self {
             Self::On => "On",
-            Self::Auto => "Auto",
             Self::Off => "Off",
         }
     }
 
     pub fn next(self) -> Self {
         match self {
-            Self::On => Self::Auto,
-            Self::Auto => Self::Off,
+            Self::On => Self::Off,
             Self::Off => Self::On,
         }
     }
@@ -1373,11 +1370,165 @@ pub fn load_translate_mode() -> TranslateMode {
     {
         return match first.trim().to_ascii_lowercase().as_str() {
             "0" | "off" => TranslateMode::Off,
-            "auto" | "2" => TranslateMode::Auto,
             _ => TranslateMode::On,
         };
     }
     TranslateMode::On
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TranslateBehavior {
+    Manual,
+    Auto,
+}
+
+impl TranslateBehavior {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Manual => "Manual",
+            Self::Auto => "Auto",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Manual => Self::Auto,
+            Self::Auto => Self::Manual,
+        }
+    }
+}
+
+pub fn load_translate_behavior() -> TranslateBehavior {
+    let path = mode_data_file("translate_behavior.txt");
+    match std::fs::read_to_string(path)
+        .ok()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("auto") | Some("1") => TranslateBehavior::Auto,
+        _ => TranslateBehavior::Manual,
+    }
+}
+
+pub fn save_translate_behavior(behavior: TranslateBehavior) {
+    let path = mode_data_file("translate_behavior.txt");
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(
+        path,
+        match behavior {
+            TranslateBehavior::Manual => "manual",
+            TranslateBehavior::Auto => "auto",
+        },
+    );
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TranslateEngine {
+    Ia,
+    Argo,
+}
+
+impl TranslateEngine {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Ia => "IA",
+            Self::Argo => "Argo",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Ia => Self::Argo,
+            Self::Argo => Self::Ia,
+        }
+    }
+}
+
+pub fn load_translate_engine() -> TranslateEngine {
+    let path = mode_data_file("translate_engine.txt");
+    match std::fs::read_to_string(path)
+        .ok()
+        .map(|s| s.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("argo") | Some("argos") | Some("argotranslate") => {
+            TranslateEngine::Argo
+        }
+        _ => TranslateEngine::Ia,
+    }
+}
+
+pub fn save_translate_engine(engine: TranslateEngine) {
+    let path = mode_data_file("translate_engine.txt");
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(
+        path,
+        match engine {
+            TranslateEngine::Ia => "ia",
+            TranslateEngine::Argo => "argo",
+        },
+    );
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, Default)]
+pub struct AiTranslateEntry {
+    pub api_key: String,
+    pub model: String,
+    pub url: String,
+    #[serde(skip)]
+    pub failed: bool,
+}
+
+static AI_FAILED_ENTRIES: OnceLock<Mutex<HashSet<usize>>> = OnceLock::new();
+
+fn ai_failed_entries() -> &'static Mutex<HashSet<usize>> {
+    AI_FAILED_ENTRIES.get_or_init(|| Mutex::new(HashSet::new()))
+}
+
+pub fn mark_ai_entry_failed(index: usize, failed: bool) {
+    if let Ok(mut failed_entries) = ai_failed_entries().lock() {
+        if failed {
+            failed_entries.insert(index);
+        } else {
+            failed_entries.remove(&index);
+        }
+    }
+}
+
+pub fn is_ai_entry_failed(index: usize) -> bool {
+    ai_failed_entries()
+        .lock()
+        .map(|entries| entries.contains(&index))
+        .unwrap_or(false)
+}
+
+pub fn load_ai_translate_entries() -> Vec<AiTranslateEntry> {
+    let path = mode_data_file("ai_translate_entries.json");
+    let mut entries: Vec<AiTranslateEntry> = std::fs::read_to_string(path)
+        .ok()
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default();
+    if entries.is_empty() {
+        entries.push(AiTranslateEntry::default());
+    }
+    for (index, entry) in entries.iter_mut().enumerate() {
+        entry.failed = is_ai_entry_failed(index);
+    }
+    entries
+}
+
+pub fn save_ai_translate_entries(entries: &[AiTranslateEntry]) {
+    let path = mode_data_file("ai_translate_entries.json");
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    if let Ok(raw) = serde_json::to_string_pretty(entries) {
+        let _ = std::fs::write(path, raw);
+    }
 }
 
 pub fn load_feature_flags() -> (bool, bool) {
@@ -1400,7 +1551,6 @@ fn save_translate_and_reactions(
     }
     let t_code = match translate_mode {
         TranslateMode::On => "1",
-        TranslateMode::Auto => "auto",
         TranslateMode::Off => "0",
     };
     let content =
@@ -2230,6 +2380,8 @@ pub enum Message {
     ChangeNickInputChanged(String),
     SubmitChangeNick,
     ToggleTranslateFeature,
+    ToggleTranslateBehavior,
+    ToggleTranslateEngine,
     ArgosInstallFinished(Result<(), String>),
     ToggleReactionsFeature,
     ToggleAllowMessagesMenu,
@@ -5474,12 +5626,14 @@ impl Dashboard {
                 return (Task::none(), None);
             }
             Message::ToggleTranslateFeature => {
-                if self.translate_installing {
-                    return (Task::none(), None);
-                }
                 let next_mode = load_translate_mode().next();
-                if matches!(next_mode, TranslateMode::On | TranslateMode::Auto)
+                self.translate_enabled = next_mode == TranslateMode::On;
+                save_translate_and_reactions(next_mode, self.reactions_enabled);
+
+                if next_mode == TranslateMode::On
+                    && load_translate_engine() == TranslateEngine::Argo
                     && !is_argos_translate_installed()
+                    && !self.translate_installing
                 {
                     self.translate_installing = true;
                     return (
@@ -5490,19 +5644,39 @@ impl Dashboard {
                         None,
                     );
                 }
-                self.translate_enabled = next_mode == TranslateMode::On;
-                save_translate_and_reactions(next_mode, self.reactions_enabled);
+                return (Task::none(), None);
+            }
+            Message::ToggleTranslateBehavior => {
+                let next = load_translate_behavior().next();
+                save_translate_behavior(next);
+                self.translate_enabled =
+                    load_translate_mode() == TranslateMode::On;
+                return (Task::none(), None);
+            }
+            Message::ToggleTranslateEngine => {
+                let next = load_translate_engine().next();
+                save_translate_engine(next);
+                if next == TranslateEngine::Argo
+                    && !is_argos_translate_installed()
+                    && !self.translate_installing
+                {
+                    self.translate_installing = true;
+                    return (
+                        Task::perform(
+                            install_argos_translate_background(),
+                            Message::ArgosInstallFinished,
+                        ),
+                        None,
+                    );
+                }
                 return (Task::none(), None);
             }
             Message::ArgosInstallFinished(result) => {
                 self.translate_installing = false;
                 let notice_text = match result {
                     Ok(()) => {
-                        self.translate_enabled = true;
-                        save_feature_flags(
-                            self.translate_enabled,
-                            self.reactions_enabled,
-                        );
+                        self.translate_enabled =
+                            load_translate_mode() == TranslateMode::On;
                         "Traduccion disponible".to_string()
                     }
                     Err(err) => {
@@ -7185,6 +7359,10 @@ impl Dashboard {
                     PS::ToggleBadges => Message::ToggleNicknameBadgesEnabled,
                     PS::ToggleReactions => Message::ToggleReactionsFeature,
                     PS::ToggleTranslate => Message::ToggleTranslateFeature,
+                    PS::ToggleTranslateBehavior => {
+                        Message::ToggleTranslateBehavior
+                    }
+                    PS::ToggleTranslateEngine => Message::ToggleTranslateEngine,
                     PS::ToggleServerMessages => {
                         Message::ToggleServerMessagesEnabled
                     }
@@ -8389,9 +8567,9 @@ impl Dashboard {
             BufferAction::NewPane => {
                 // If buffer already is open, we focus it.
                 if let Some((window, pane)) = open_in {
-                    self.panes.focus = Focus { window, pane };
-
-                    return self.focus_pane(window, pane);
+                    return self
+                        .focus_pane(window, pane)
+                        .chain(self.refocus_pane());
                 }
 
                 // If we only have one pane, and its empty, we replace it.
@@ -9192,7 +9370,7 @@ impl Dashboard {
                 }
             }
 
-            Task::none()
+            self.refocus_pane()
         }
     }
 
@@ -9624,7 +9802,11 @@ impl Dashboard {
             dashboard.panes.iter().find_map(|(window, pane, state)| {
                 matches!(
                     state.buffer.data(),
-                    Some(data::Buffer::Upstream(buffer::Upstream::Channel(..)))
+                    Some(data::Buffer::Upstream(
+                        buffer::Upstream::Channel(..)
+                            | buffer::Upstream::Query(..)
+                            | buffer::Upstream::Server(..)
+                    ))
                 )
                 .then_some((window, pane))
             });
@@ -11341,6 +11523,51 @@ pub fn load_imgur_client_id() -> String {
                 .filter(|s| !s.is_empty())
         })
         .unwrap_or_default()
+}
+
+#[allow(dead_code)]
+pub fn load_openrouter_api_key() -> String {
+    load_api_key_file("openrouter_api_key.txt", "OPENROUTER_API_KEY")
+}
+
+#[allow(dead_code)]
+pub fn save_openrouter_api_key(key: &str) {
+    save_api_key_file("openrouter_api_key.txt", key);
+}
+
+#[allow(dead_code)]
+pub fn load_groq_api_key() -> String {
+    load_api_key_file("groq_api_key.txt", "GROQ_API_KEY")
+}
+
+#[allow(dead_code)]
+pub fn save_groq_api_key(key: &str) {
+    save_api_key_file("groq_api_key.txt", key);
+}
+
+#[allow(dead_code)]
+fn load_api_key_file(file_name: &str, env_var: &str) -> String {
+    let path = mode_data_file(file_name);
+    std::fs::read_to_string(path)
+        .ok()
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .or_else(|| {
+            std::env::var(env_var)
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        })
+        .unwrap_or_default()
+}
+
+#[allow(dead_code)]
+fn save_api_key_file(file_name: &str, key: &str) {
+    let path = mode_data_file(file_name);
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(path, key.trim());
 }
 
 fn filter_unique_regular_families(families: Vec<String>) -> Vec<String> {
@@ -13157,7 +13384,7 @@ pub(crate) fn append_server_to_config(
     }
 
     let delay_raw = form.delay.trim();
-    let delay_value = if delay_raw.is_empty() { "0" } else { delay_raw };
+    let _delay_value = if delay_raw.is_empty() { "0" } else { delay_raw };
 
     let _ = remove_server_from_config(name);
     let path = Config::path();

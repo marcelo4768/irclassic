@@ -44,6 +44,7 @@ pub fn buffer(theme: &Theme, _selected: bool) -> Style {
     }
 }
 
+#[allow(dead_code)]
 pub fn buffer_title_bar(theme: &Theme) -> Style {
     let styles = theme.styles().buffer;
 

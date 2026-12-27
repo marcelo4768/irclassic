@@ -207,6 +207,7 @@ enabled = false
 enabled = false
 "##;
 
+#[allow(dead_code)]
 const DEFAULT_SERVERS_CONFIG: &str = r##"
 [servers.Libera]
 server = "irc.libera.chat"

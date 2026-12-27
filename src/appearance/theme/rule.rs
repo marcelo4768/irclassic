@@ -23,6 +23,7 @@ pub fn primary(theme: &Theme) -> Style {
     }
 }
 
+#[allow(dead_code)]
 pub fn backlog(theme: &Theme) -> Style {
     Style {
         color: theme.styles().backlog_rule_or_fallback(),

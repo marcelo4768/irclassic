@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::convert;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use data::buffer::{self, BuffersContext, Upstream};
@@ -124,6 +124,7 @@ pub enum Event {
     OpenQuery(Server, data::target::Query),
     CloseQuery(Server, data::target::Query),
     ChatSearchChanged(Option<String>),
+    ToggleRoomTranslate(bool),
 }
 
 #[derive(Debug, Clone)]
@@ -137,6 +138,7 @@ pub enum Message {
     TranslatedInput {
         buffer: Upstream,
         text: String,
+        original: String,
     },
     SmileyPressStart,
     SmileyPressCancel,
@@ -147,6 +149,7 @@ pub enum Message {
     SendHoldStart,
     SendHoldCancel,
     SendHoldTick(u64),
+    ToggleRoomTranslate,
     TogglePanelConfig,
     TogglePanelEmojis,
     TogglePanelNicks,
@@ -352,6 +355,61 @@ pub fn view<'a>(
     };
     let show_nick_btn =
         !terminal && crate::screen::dashboard::load_graphical_nick_button();
+    let show_room_translate_btn =
+        crate::screen::dashboard::load_translate_mode()
+            == crate::screen::dashboard::TranslateMode::On
+            && crate::screen::dashboard::load_translate_behavior()
+                == crate::screen::dashboard::TranslateBehavior::Auto
+            && !has_content
+            && !state.chat_search_active
+            && matches!(
+                buffer_kind,
+                InputBufferKind::Channel | InputBufferKind::Query
+            );
+    let maybe_room_translate_btn: Option<Element<'a, Message>> =
+        show_room_translate_btn.then(|| {
+            let active = state.room_translate_active;
+            let btn = button(
+                container(
+                    text("Tr")
+                        .size(12)
+                        .line_height(LineHeight::Relative(1.0))
+                        .font(font::PRIMARY.clone())
+                        .style(theme::text::primary),
+                )
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_x(Alignment::Center)
+                .align_y(Alignment::Center),
+            )
+            .width(30)
+            .height(30)
+            .padding(0)
+            .style(move |theme: &Theme, status| {
+                let hovered = matches!(
+                    status,
+                    button::Status::Hovered | button::Status::Pressed
+                );
+                let border_color = if hovered || active {
+                    iced::Color::WHITE
+                } else {
+                    theme.styles().buffer.background_text_input
+                };
+                button::Style {
+                    background: Some(iced::Color::TRANSPARENT.into()),
+                    text_color: theme.styles().text.primary.color,
+                    border: iced::Border {
+                        radius: 15.0.into(),
+                        width: 1.5,
+                        color: border_color,
+                    },
+                    shadow: iced::Shadow::default(),
+                    ..Default::default()
+                }
+            })
+            .on_press(Message::ToggleRoomTranslate);
+            btn.into()
+        });
 
     let style = move |theme: &Theme, status| {
         let mut st = match &state.notice {
@@ -1218,6 +1276,7 @@ pub fn view<'a>(
         });
 
     let mut input_row_inner = row![];
+    input_row_inner = input_row_inner.extend(maybe_room_translate_btn);
     input_row_inner = input_row_inner.push(input_widget);
     input_row_inner = input_row_inner.extend(center_divider);
     if terminal {
@@ -2106,6 +2165,7 @@ pub struct State {
     left_hold_gen: u64,
     send_hold_gen: u64,
     send_en_mode: bool,
+    pub room_translate_active: bool,
     editing_nick: bool,
     nick_draft: String,
     nick_input_id: widget::Id,
@@ -2143,6 +2203,7 @@ impl Default for State {
             left_hold_gen: 0,
             send_hold_gen: 0,
             send_en_mode: false,
+            room_translate_active: false,
             editing_nick: false,
             nick_draft: String::new(),
             nick_input_id: widget::Id::unique(),
@@ -2282,7 +2343,9 @@ impl State {
                     (Task::none(), None)
                 } else {
                     if let Some(c) = ch {
-                        self.insert_text(&c.to_string());
+                        self.input_content.perform(text_editor::Action::Edit(
+                            text_editor::Edit::Insert(c),
+                        ));
                     }
                     (self.focus(), None)
                 }
@@ -2353,10 +2416,7 @@ impl State {
                 }
             }
             Message::SendHoldStart => {
-                if matches!(buffer, buffer::Upstream::Server(_))
-                    || crate::screen::dashboard::load_translate_mode()
-                        != crate::screen::dashboard::TranslateMode::On
-                {
+                if matches!(buffer, buffer::Upstream::Server(_)) {
                     return (Task::none(), None);
                 }
                 self.send_hold_gen = self.send_hold_gen.wrapping_add(1);
@@ -2379,6 +2439,18 @@ impl State {
                     self.send_en_mode = !self.send_en_mode;
                 }
                 (Task::none(), None)
+            }
+            Message::ToggleRoomTranslate => {
+                self.room_translate_active = !self.room_translate_active;
+                if self.room_translate_active {
+                    self.send_en_mode = true;
+                }
+                (
+                    Task::none(),
+                    Some(Event::ToggleRoomTranslate(
+                        self.room_translate_active,
+                    )),
+                )
             }
             Message::TogglePanelConfig => {
                 (Task::none(), Some(Event::TogglePanelConfig))
@@ -2527,7 +2599,12 @@ impl State {
                     (Task::none(), None)
                 }
             },
-            Message::TranslatedInput { buffer, text } => {
+            Message::TranslatedInput {
+                buffer,
+                text,
+                original,
+            } => {
+                record_sent_translation(&text, &original);
                 self.input_content = text_editor::Content::with_text(&text);
                 self.parse_lines(&buffer, clients, config);
                 self.input_content = text_editor::Content::new();
@@ -2786,6 +2863,7 @@ impl State {
                     self.reset_typing();
 
                     let buffer = buffer.clone();
+                    let original = to_translate.clone();
                     return (
                         Task::perform(
                             async move {
@@ -2796,6 +2874,7 @@ impl State {
                             move |text| Message::TranslatedInput {
                                 buffer: buffer.clone(),
                                 text,
+                                original: original.clone(),
                             },
                         ),
                         None,
@@ -5442,11 +5521,149 @@ pub fn resolve_argos_bin() -> Option<std::path::PathBuf> {
     in_path.then(|| std::path::PathBuf::from(global_name))
 }
 
+static SENT_ORIGINALS: OnceLock<Mutex<std::collections::HashMap<String, String>>> =
+    OnceLock::new();
+
+fn sent_originals() -> &'static Mutex<std::collections::HashMap<String, String>> {
+    SENT_ORIGINALS
+        .get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+fn record_sent_translation(translated: &str, original: &str) {
+    if translated.trim().is_empty() || original.trim().is_empty() {
+        return;
+    }
+    if let Ok(mut map) = sent_originals().lock() {
+        map.insert(translated.trim().to_string(), original.to_string());
+    }
+}
+
+pub(crate) fn original_spanish_for(translated: &str) -> Option<String> {
+    sent_originals()
+        .lock()
+        .ok()
+        .and_then(|map| map.get(translated.trim()).cloned())
+}
+
+fn normalize_ai_url(url: &str) -> String {
+    let trimmed = url.trim().trim_end_matches('/');
+    if trimmed.ends_with("/chat/completions") {
+        trimmed.to_string()
+    } else {
+        format!("{trimmed}/chat/completions")
+    }
+}
+
+fn language_name(code: &str) -> String {
+    match code.trim().to_ascii_lowercase().as_str() {
+        "en" | "english" => "English".to_string(),
+        "es" | "spanish" | "español" | "espanol" => "Spanish".to_string(),
+        _ => code.trim().to_string(),
+    }
+}
+
+async fn translate_with_ai_provider(
+    api_url: &str,
+    api_key: &str,
+    model: &str,
+    text: &str,
+    from: &str,
+    to: &str,
+) -> Option<String> {
+    let from_lang = language_name(from);
+    let to_lang = language_name(to);
+    let system_prompt = format!(
+        "You are a translator. Translate the user text from {from_lang} to {to_lang}. Output ONLY the translated text without quotes, explanations, or extra formatting."
+    );
+    let body = serde_json::json!({
+        "model": model,
+        "temperature": 0.1,
+        "messages": [
+            {
+                "role": "system",
+                "content": system_prompt,
+            },
+            {
+                "role": "user",
+                "content": text,
+            }
+        ]
+    });
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .ok()?;
+    let response = client
+        .post(api_url)
+        .header("Authorization", format!("Bearer {}", api_key.trim()))
+        .header("Content-Type", "application/json")
+        .json(&body)
+        .send()
+        .await
+        .map_err(|err| {
+            log::warn!("Fallo traducción IA ({api_url}): {err}");
+            err
+        })
+        .ok()?;
+
+    if !response.status().is_success() {
+        log::warn!(
+            "Fallo traducción IA ({api_url}): estado {}",
+            response.status()
+        );
+        return None;
+    }
+
+    let json: serde_json::Value = response.json().await.ok()?;
+    let content = json
+        .pointer("/choices/0/message/content")
+        .and_then(serde_json::Value::as_str)?
+        .trim()
+        .trim_matches('"')
+        .trim()
+        .to_string();
+
+    (!content.is_empty()).then_some(content)
+}
+
 pub async fn translate_local(
     text: &str,
     from: &str,
     to: &str,
 ) -> Option<String> {
+    use crate::screen::dashboard::{
+        TranslateEngine, load_ai_translate_entries, load_translate_engine,
+        mark_ai_entry_failed,
+    };
+
+    if load_translate_engine() == TranslateEngine::Ia {
+        let entries = load_ai_translate_entries();
+        for (index, entry) in entries.iter().enumerate() {
+            let api_key = entry.api_key.trim();
+            let model = entry.model.trim();
+            let url = entry.url.trim();
+            if api_key.is_empty() || model.is_empty() || url.is_empty() {
+                continue;
+            }
+            let endpoint = normalize_ai_url(url);
+            if let Some(translated) = translate_with_ai_provider(
+                &endpoint,
+                api_key,
+                model,
+                text,
+                from,
+                to,
+            )
+            .await
+            {
+                mark_ai_entry_failed(index, false);
+                return Some(translated);
+            }
+            mark_ai_entry_failed(index, true);
+        }
+    }
+
     let bin = resolve_argos_bin()?;
 
     let output = tokio::process::Command::new(&bin)

@@ -123,7 +123,7 @@ impl Batch {
         filters: &[Filter],
         clients: &dyn ClientsContext,
         buffers: &dyn BuffersContext,
-        focused_window: &Option<iced::window::Id>,
+        _focused_window: &Option<iced::window::Id>,
         config: &Config,
     ) -> Self {
         let mut histories = Vec::with_capacity(updates.len());

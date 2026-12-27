@@ -90,12 +90,14 @@ pub fn refresh<'a>() -> TextColorSvg<'a, Theme> {
     ))
 }
 
+#[allow(dead_code)]
 pub fn megaphone<'a>() -> TextColorSvg<'a, Theme> {
     text_color_svg(svg::Handle::from_memory(
         include_bytes!("../assets/fontello/entypo-megaphone.svg").as_slice(),
     ))
 }
 
+#[allow(dead_code)]
 pub fn theme_editor<'a>() -> TextColorSvg<'a, Theme> {
     text_color_svg(svg::Handle::from_memory(
         include_bytes!("../assets/fontello/entypo-palette.svg").as_slice(),
@@ -120,12 +122,14 @@ pub fn logs<'a>() -> TextColorSvg<'a, Theme> {
     ))
 }
 
+#[allow(dead_code)]
 pub fn menu<'a>() -> TextColorSvg<'a, Theme> {
     text_color_svg(svg::Handle::from_memory(
         include_bytes!("../assets/fontello/typicons-menu.svg").as_slice(),
     ))
 }
 
+#[allow(dead_code)]
 pub fn documentation<'a>() -> TextColorSvg<'a, Theme> {
     text_color_svg(svg::Handle::from_memory(
         include_bytes!("../assets/fontello/fontawesome-book.svg").as_slice(),
@@ -265,6 +269,7 @@ pub fn reply<'a>() -> Text<'a> {
     to_text('\u{E012}')
 }
 
+#[allow(dead_code)]
 pub fn not_sent<'a>() -> TextColorSvg<'a, Theme> {
     text_color_svg(svg::Handle::from_memory(
         include_bytes!("../assets/fontello/modern-pictograms-attention.svg")
@@ -276,6 +281,7 @@ pub fn eraser<'a>() -> Text<'a> {
     to_text('\u{E019}')
 }
 
+#[allow(dead_code)]
 pub fn about<'a>() -> TextColorSvg<'a, Theme> {
     text_color_svg(svg::Handle::from_memory(
         include_bytes!("../assets/fontello/entypo-info-circled.svg").as_slice(),
@@ -294,6 +300,7 @@ pub fn show<'a>() -> TextColorSvg<'a, Theme> {
     ))
 }
 
+#[allow(dead_code)]
 pub fn hide<'a>() -> TextColorSvg<'a, Theme> {
     text_color_svg(svg::Handle::from_memory(
         include_bytes!("../assets/fontello/fontawesome-eye-off.svg").as_slice(),

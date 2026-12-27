@@ -48,6 +48,7 @@ pub fn secondary(theme: &Theme) -> Style {
     }
 }
 
+#[allow(dead_code)]
 pub fn logs(theme: &Theme) -> Style {
     Style {
         color: None,
@@ -186,6 +187,7 @@ pub fn status(theme: &Theme, status: message::source::Status) -> Style {
     }
 }
 
+#[allow(dead_code)]
 pub fn log_level(theme: &Theme, log_level: log::Level) -> Style {
     let color = match log_level {
         log::Level::Error => theme.styles().text.error.color,

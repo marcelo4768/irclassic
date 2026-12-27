@@ -614,6 +614,7 @@ impl Sidebar {
         }
     }
 
+    #[allow(dead_code)]
     fn user_menu_button<'a>(
         &self,
         config: &'a Config,
@@ -1154,7 +1155,7 @@ impl Sidebar {
                                 connection_status,
                                 server_has_collapsible_buffers:
                                     has_collapsible_buffers,
-                                server_has_unread,
+                                _server_has_unread: server_has_unread,
                                 supports_detach,
                                 clients,
                                 casemapping,
@@ -1413,7 +1414,7 @@ struct UpstreamBufferSidebarData {
     kind: history::Kind,
     is_visible_pane: bool,
     has_unread: bool,
-    #[expect(dead_code)] // TODO: Cycle highlights
+    #[allow(dead_code)] // TODO: Cycle highlights
     has_highlight: bool,
     indicators: IndicatorState,
 }
@@ -1670,7 +1671,7 @@ struct UpstreamButtonContext<'a> {
     has_highlight: bool,
     connection_status: ConnectionStatus,
     server_has_collapsible_buffers: bool,
-    server_has_unread: bool,
+    _server_has_unread: bool,
     supports_detach: bool,
     clients: &'a data::client::Map,
     casemapping: isupport::CaseMap,

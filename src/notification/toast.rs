@@ -19,6 +19,7 @@ pub fn prepare() {
 pub fn prepare() {}
 
 pub struct Toast {
+    #[allow(dead_code)]
     notification: Notification,
     #[cfg(target_os = "linux")]
     fallback_summary: String,
@@ -145,6 +146,7 @@ impl Toast {
     }
 
     #[cfg(target_os = "linux")]
+    #[allow(dead_code)]
     fn handle_response(
         response: &NotificationResponse,
         default_action: NotificationAction,

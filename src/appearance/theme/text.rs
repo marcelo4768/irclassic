@@ -99,6 +99,7 @@ pub fn highlight_indicator(theme: &Theme) -> Style {
     }
 }
 
+#[allow(dead_code)]
 pub fn backlog(theme: &Theme) -> Style {
     Style {
         color: Some(theme.styles().backlog_rule_text_or_fallback()),
@@ -145,6 +146,7 @@ pub fn nickname(
     Style { color: Some(color) }
 }
 
+#[allow(dead_code)]
 pub fn server(
     theme: &Theme,
     server: Option<&message::source::Server>,

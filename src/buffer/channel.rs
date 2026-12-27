@@ -433,7 +433,7 @@ pub fn view<'a>(
     };
 
     let terminal = crate::screen::dashboard::terminal_skin_enabled();
-    let line_skin = crate::screen::dashboard::line_skin_enabled();
+    let _line_skin = crate::screen::dashboard::line_skin_enabled();
 
     let graphical_panel_mode =
         crate::screen::dashboard::load_graphical_panel_mode();
@@ -1843,6 +1843,20 @@ impl Channel {
                     crate::screen::dashboard::toggle_app_lang();
                     (Task::none(), None)
                 }
+                action @ (super::right_panel::Action::AiEntryChanged { .. }
+                | super::right_panel::Action::AiEntryFocused { .. }
+                | super::right_panel::Action::AiEntryAddAfter(_)
+                | super::right_panel::Action::AiEntryRemove(_)
+                | super::right_panel::Action::AiEntrySelectAll { .. }
+                | super::right_panel::Action::AiEntryPaste { .. }
+                | super::right_panel::Action::AiEntryPasted { .. }
+                | super::right_panel::Action::AiEntryCopy { .. }) => {
+                    if let Some(task) = self.right_panel.handle_ai_action(&action) {
+                        (task.map(Message::RightPanel), None)
+                    } else {
+                        (Task::none(), None)
+                    }
+                }
                 }
             }
             Message::ScrollView(message) => {
@@ -2329,6 +2343,19 @@ impl Channel {
                             (Task::batch([command, reset_scroll]), None)
                         }
                     }
+                    Some(input_view::Event::ToggleRoomTranslate(active)) => {
+                        let kind_ref = history::KindRef::Channel(
+                            &self.server,
+                            &self.target,
+                        );
+                        let task = self
+                            .scroll_view
+                            .set_room_translate_active(
+                                active, kind_ref, models, config,
+                            )
+                            .map(Message::ScrollView);
+                        (Task::batch([command, task]), None)
+                    }
                     Some(
                         event @ (input_view::Event::NavigateFocus(..)
                         | input_view::Event::ExitFocus
@@ -2572,7 +2599,7 @@ impl Channel {
                 (Task::none(), None)
             }
             Message::WakeGraphicalInbox(ch) => {
-                if self.right_panel.search_focused
+                if self.right_panel.is_any_input_focused()
                     || self.input_view.is_editing_nick()
                 {
                     return (Task::none(), None);
@@ -2945,8 +2972,8 @@ impl Channel {
     }
 
     pub fn focus(&self) -> Task<Message> {
-        if self.right_panel.search_focused {
-            iced::widget::operation::focus(self.right_panel.search_id.clone())
+        if let Some(id) = self.right_panel.focused_input_id() {
+            iced::widget::operation::focus(id)
         } else {
             self.input_view.focus().map(Message::InputView)
         }

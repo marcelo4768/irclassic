@@ -150,6 +150,7 @@ pub fn emojis_by_category(category: Category) -> Vec<&'static emojis::Emoji> {
     }
 }
 
+#[allow(dead_code)]
 pub fn category_for_emoji(emoji_str: &str) -> Option<Category> {
     let e = emojis::get(emoji_str)?;
     match e.group() {
@@ -192,7 +193,7 @@ pub fn emoji_to_emoticon(emoji: &emojis::Emoji) -> &'static str {
         "😷" => ":[#]",
         "🤔" | "🧐" => ":-?",
         "😳" | "🥺" => ":$",
-        "😬" | "😬" => ":E",
+        "😬" => ":E",
         "🤗" => "\\o/",
         // People & Gestures
         "👍" | "👍🏻" | "👍🏼" | "👍🏽" | "👍🏾" | "👍🏿" => {
@@ -352,12 +353,14 @@ pub fn matching_emoticons(query: &str) -> Vec<&'static str> {
     out
 }
 
+#[allow(dead_code)]
 pub fn category_for_emoticon(emoticon: &str) -> Option<Category> {
     Category::ALL
         .into_iter()
         .find(|&cat| emoticons_by_category(cat).contains(&emoticon))
 }
 
+#[allow(dead_code)]
 pub fn transform_terminal_text(text: &str, show_emoticons: bool) -> String {
     use unicode_segmentation::UnicodeSegmentation;
 

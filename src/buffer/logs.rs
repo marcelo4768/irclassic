@@ -578,6 +578,9 @@ impl Logs {
     }
 
     pub fn focus(&self) -> Task<Message> {
+        if let Some(id) = self.right_panel.focused_input_id() {
+            return iced::widget::operation::focus(id);
+        }
 
         let id = self.editor_id.clone();
         let focus_task = iced::widget::operation::is_focused(id.clone()).then(
@@ -795,6 +798,20 @@ impl Logs {
                 }
                 crate::buffer::right_panel::Action::DragWindow => {
                     (Task::none(), Some(Event::DragWindow))
+                }
+                action @ (crate::buffer::right_panel::Action::AiEntryChanged { .. }
+                | crate::buffer::right_panel::Action::AiEntryFocused { .. }
+                | crate::buffer::right_panel::Action::AiEntryAddAfter(_)
+                | crate::buffer::right_panel::Action::AiEntryRemove(_)
+                | crate::buffer::right_panel::Action::AiEntrySelectAll { .. }
+                | crate::buffer::right_panel::Action::AiEntryPaste { .. }
+                | crate::buffer::right_panel::Action::AiEntryPasted { .. }
+                | crate::buffer::right_panel::Action::AiEntryCopy { .. }) => {
+                    if let Some(task) = self.right_panel.handle_ai_action(&action) {
+                        (task.map(Message::RightPanel), None)
+                    } else {
+                        (Task::none(), None)
+                    }
                 }
                 _ => (Task::none(), None),
                 }

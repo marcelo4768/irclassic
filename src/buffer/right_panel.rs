@@ -70,6 +70,8 @@ pub enum PanelSetting {
     ToggleBadges,
     ToggleReactions,
     ToggleTranslate,
+    ToggleTranslateBehavior,
+    ToggleTranslateEngine,
     ToggleServerMessages,
     ToggleDmToast,
     ToggleHighlightToast,
@@ -89,6 +91,37 @@ pub enum PanelSetting {
     ToggleAppLang,
     OpenAddServers,
     OpenUserManual,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AiField {
+    ApiKey,
+    Model,
+    Url,
+}
+
+impl AiField {
+    pub fn suffix(self) -> &'static str {
+        match self {
+            Self::ApiKey => "api",
+            Self::Model => "model",
+            Self::Url => "url",
+        }
+    }
+}
+
+pub fn ai_input_id(index: usize, field: AiField) -> iced::widget::Id {
+     iced::widget::Id::from(format!(
+        "ai_translate_{}_{}",
+        index,
+        field.suffix()
+    ))
+}
+
+#[derive(Debug, Clone, Copy)]
+enum AiInputMenuEntry {
+    Paste,
+    Copy,
 }
 
 #[allow(private_interfaces)]
@@ -125,6 +158,35 @@ pub enum Action {
     TogglePresets,
     AddServerCancel,
     ToggleAppLang,
+    AiEntryChanged {
+        index: usize,
+        field: AiField,
+        value: String,
+    },
+    AiEntryFocused {
+        index: usize,
+        field: AiField,
+        focused: bool,
+    },
+    AiEntryAddAfter(usize),
+    AiEntryRemove(usize),
+    AiEntrySelectAll {
+        index: usize,
+        field: AiField,
+    },
+    AiEntryPaste {
+        index: usize,
+        field: AiField,
+    },
+    AiEntryPasted {
+        index: usize,
+        field: AiField,
+        value: String,
+    },
+    AiEntryCopy {
+        index: usize,
+        field: AiField,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -143,10 +205,174 @@ pub struct State {
     pub emoji_pinned: bool,
     pub show_recents_bar: bool,
     pub presets_collapsed: bool,
+    pub ai_entries: Vec<crate::screen::dashboard::AiTranslateEntry>,
+    pub ai_focused_input: Option<(usize, AiField)>,
     pub(crate) add_server_form: crate::screen::dashboard::AddServerForm,
 }
 
 impl State {
+    pub fn is_any_input_focused(&self) -> bool {
+        self.search_focused || self.ai_focused_input.is_some()
+    }
+
+    pub fn focused_input_id(&self) -> Option<iced::widget::Id> {
+        if self.search_focused {
+            Some(self.search_id.clone())
+        } else {
+            self.ai_focused_input
+                .map(|(index, field)| ai_input_id(index, field))
+        }
+    }
+
+    pub fn handle_ai_action(
+        &mut self,
+        action: &Action,
+    ) -> Option<iced::Task<Action>> {
+        use crate::screen::dashboard as dash;
+        match action {
+            Action::AiEntryChanged {
+                index,
+                field,
+                value,
+            } => {
+                if let Some(entry) = self.ai_entries.get_mut(*index) {
+                    match field {
+                        AiField::ApiKey => entry.api_key = value.clone(),
+                        AiField::Model => entry.model = value.clone(),
+                        AiField::Url => entry.url = value.clone(),
+                    }
+                    entry.failed = false;
+                    dash::mark_ai_entry_failed(*index, false);
+                    dash::save_ai_translate_entries(&self.ai_entries);
+                }
+                None
+            }
+            Action::AiEntryFocused {
+                index,
+                field,
+                focused,
+            } => {
+                if *focused {
+                    self.ai_focused_input = Some((*index, *field));
+                    Some(iced::widget::operation::focus(ai_input_id(
+                        *index, *field,
+                    )))
+                } else {
+                    if self.ai_focused_input == Some((*index, *field)) {
+                        self.ai_focused_input = None;
+                    }
+                    None
+                }
+            }
+            Action::AiEntrySelectAll { index, field } => {
+                self.ai_focused_input = Some((*index, *field));
+                let id = ai_input_id(*index, *field);
+                Some(iced::Task::batch([
+                    iced::widget::operation::focus(id.clone()),
+                    iced::widget::operation::select_all(id),
+                ]))
+            }
+            Action::AiEntryPaste { index, field } => {
+                self.ai_focused_input = Some((*index, *field));
+                let index = *index;
+                let field = *field;
+                let id = ai_input_id(index, field);
+                let focus_task = iced::widget::operation::focus(id);
+                let read_task = iced::clipboard::read(iced::clipboard::Kind::Text)
+                    .then(move |result| {
+                        let value = match result {
+                            Ok(content) => match content.as_ref() {
+                                iced::clipboard::Content::Text(text) => {
+                                    Some(text.clone())
+                                }
+                                _ => None,
+                            },
+                            Err(_) => None,
+                        };
+                        if let Some(value) = value {
+                            iced::Task::done(Action::AiEntryPasted {
+                                index,
+                                field,
+                                value,
+                            })
+                        } else {
+                            iced::Task::none()
+                        }
+                    });
+                Some(iced::Task::batch([focus_task, read_task]))
+            }
+            Action::AiEntryPasted {
+                index,
+                field,
+                value,
+            } => {
+                if let Some(entry) = self.ai_entries.get_mut(*index) {
+                    match field {
+                        AiField::ApiKey => entry.api_key = value.clone(),
+                        AiField::Model => entry.model = value.clone(),
+                        AiField::Url => entry.url = value.clone(),
+                    }
+                    entry.failed = false;
+                    dash::mark_ai_entry_failed(*index, false);
+                    dash::save_ai_translate_entries(&self.ai_entries);
+                }
+                self.ai_focused_input = Some((*index, *field));
+                let id = ai_input_id(*index, *field);
+                Some(iced::Task::batch([
+                    iced::widget::operation::focus(id.clone()),
+                    iced::widget::operation::move_cursor_to_end(id),
+                ]))
+            }
+            Action::AiEntryCopy { index, field } => {
+                let value = self
+                    .ai_entries
+                    .get(*index)
+                    .map(|entry| match field {
+                        AiField::ApiKey => entry.api_key.clone(),
+                        AiField::Model => entry.model.clone(),
+                        AiField::Url => entry.url.clone(),
+                    })
+                    .unwrap_or_default();
+                Some(iced::Task::batch([
+                    iced::clipboard::write(value.clone()).discard(),
+                    iced::clipboard::write_primary(value).discard(),
+                ]))
+            }
+            Action::AiEntryAddAfter(index) => {
+                let insert_at = (*index).saturating_add(1).min(self.ai_entries.len());
+                self.ai_entries
+                    .insert(insert_at, dash::AiTranslateEntry::default());
+                dash::save_ai_translate_entries(&self.ai_entries);
+                None
+            }
+            Action::AiEntryRemove(index) => {
+                if *index > 0 && self.ai_entries.len() > 1 {
+                    let empty = self.ai_entries.get(*index).is_some_and(|entry| {
+                        entry.api_key.trim().is_empty()
+                            && entry.model.trim().is_empty()
+                            && entry.url.trim().is_empty()
+                    });
+                    if empty {
+                        self.ai_entries.remove(*index);
+                        if let Some((focused_index, field)) =
+                            self.ai_focused_input
+                        {
+                            if focused_index == *index {
+                                self.ai_focused_input = None;
+                            } else if focused_index > *index {
+                                self.ai_focused_input =
+                                    Some((focused_index - 1, field));
+                            }
+                        }
+                        dash::save_ai_translate_entries(&self.ai_entries);
+                    }
+                }
+                None
+            }
+            _ => None,
+        }
+    }
+
     pub fn new(default_mode: Mode) -> Self {
         Self {
             mode: default_mode,
@@ -163,6 +389,9 @@ impl State {
             emoji_pinned: false,
             show_recents_bar: true,
             presets_collapsed: true,
+            ai_entries:
+                crate::screen::dashboard::load_ai_translate_entries(),
+            ai_focused_input: None,
             add_server_form: crate::screen::dashboard::AddServerForm::default(),
         }
     }
@@ -598,7 +827,420 @@ fn build_config_rows<'a>(
         Some(dash::load_allow_messages_mode().label().into()),
         PanelSetting::CyclePrivateMessages,
     ));
-    push_section(&mut out, dash::tr("Messages", "Mensajes"), msg_items);
+
+    let api_query_matches = query_lower.is_empty()
+        || "translate".contains(query_lower)
+        || "traducir".contains(query_lower)
+        || "mode".contains(query_lower)
+        || "modo".contains(query_lower)
+        || "engine".contains(query_lower)
+        || "motor".contains(query_lower)
+        || "openrouter".contains(query_lower)
+        || "groq".contains(query_lower)
+        || "api".contains(query_lower)
+        || "model".contains(query_lower)
+        || "url".contains(query_lower);
+    let api_bubble_style = move |theme: &Theme| {
+        if terminal {
+            container::Style {
+                border: Border {
+                    color: dash::terminal_rule(),
+                    width: 1.0,
+                    radius: 0.0.into(),
+                },
+                ..Default::default()
+            }
+        } else if line_skin {
+            let mut st = theme::container::buffer_text_input(theme);
+            st.background = Some(theme.styles().general.background.into());
+            st.border = Border {
+                color: theme.styles().buffer.background_text_input,
+                width: 1.5,
+                radius: 10.0.into(),
+            };
+            st
+        } else {
+            theme::container::buffer_text_input(theme)
+        }
+    };
+    let make_option_row =
+        |label: &'static str,
+         value: String,
+         act: PanelSetting|
+         -> Element<'a, Action> {
+            let col = column![
+                container(
+                    text(label)
+                        .size(font_size)
+                        .wrapping(iced::widget::text::Wrapping::None)
+                        .style(theme::text::primary)
+                        .font(font::PRIMARY.clone()),
+                )
+                .width(Length::Shrink.max(max_text_w))
+                .clip(true),
+                container(
+                    text(value)
+                        .size(status_font_size)
+                        .wrapping(iced::widget::text::Wrapping::None)
+                        .style(move |_: &Theme| iced::widget::text::Style {
+                            color: Some(yellow),
+                        })
+                        .font(font::PRIMARY.clone()),
+                )
+                .width(Length::Shrink.max(max_text_w))
+                .clip(true),
+            ]
+            .spacing(2)
+            .align_x(panel_align);
+            mouse_area(
+                container(col).width(Length::Fill).align_x(panel_align),
+            )
+            .interaction(mouse::Interaction::Pointer)
+            .on_press(Action::PanelSetting(act))
+            .into()
+        };
+    let make_plus_button = |index: usize| -> Element<'a, Action> {
+        mouse_area(
+            container(
+                text("+")
+                    .size(status_font_size + 2.0)
+                    .font(font::PRIMARY.clone())
+                    .style(theme::text::primary),
+            )
+            .width(Length::Fixed(30.0))
+            .height(Length::Fixed(30.0))
+            .align_x(Alignment::Center)
+            .align_y(Alignment::Center)
+            .style(|_| container::Style {
+                background: None,
+                border: Border {
+                    color: iced::Color::TRANSPARENT,
+                    width: 0.0,
+                    radius: 0.0.into(),
+                },
+                ..Default::default()
+            }),
+        )
+        .interaction(mouse::Interaction::Pointer)
+        .on_press(Action::AiEntryAddAfter(index))
+        .on_right_press(Action::AiEntryRemove(index))
+        .into()
+    };
+    let make_ai_input =
+        |index: usize,
+         field: AiField,
+         placeholder: &'static str,
+         value: &'a str,
+         focused: bool,
+         invalid: bool|
+         -> Element<'a, Action> {
+            let id = ai_input_id(index, field);
+            let placeholder_text = if value.is_empty() { placeholder } else { "" };
+            let placeholder_layer = container(
+                text(placeholder_text)
+                    .size(status_font_size)
+                    .style(theme::text::secondary)
+                    .font(font::PRIMARY.clone()),
+            )
+            .width(Length::Fill)
+            .padding([6, 10])
+            .align_x(panel_align)
+            .align_y(Alignment::Center);
+
+            let input = text_input("", value)
+                .id(id)
+                .on_input(move |v| Action::AiEntryChanged {
+                    index,
+                    field,
+                    value: v,
+                })
+                .size(status_font_size)
+                .font(font::PRIMARY.clone().into())
+                .padding([6, 10])
+                .width(Length::Fill)
+                .style(move |theme: &Theme, status| {
+                    let mut st = theme::text_input::primary(theme, status);
+                    st.background = iced::Color::TRANSPARENT.into();
+                    st.border = Border {
+                        color: iced::Color::TRANSPARENT,
+                        width: 0.0,
+                        radius: 0.0.into(),
+                    };
+                    st.value = if invalid {
+                        theme.styles().text.error.color
+                    } else {
+                        theme.styles().text.primary.color
+                    };
+                    st
+                });
+
+            let boxed = container(iced::widget::stack![
+                placeholder_layer,
+                input
+            ])
+            .width(Length::Fill)
+            .style(move |theme: &Theme| {
+                let mut st = theme::container::buffer_text_input(theme);
+                st.background =
+                    Some(theme.styles().general.background.into());
+                st.border = Border {
+                    color: if focused {
+                        iced::Color::WHITE
+                    } else {
+                        theme.styles().buffer.background_text_input
+                    },
+                    width: 1.5,
+                    radius: 10.0.into(),
+                };
+                st
+            });
+
+            let input_el: Element<'a, Action> = decorate(boxed)
+                .update(
+                    move |state: &mut (bool, Option<std::time::Instant>),
+                          inner: &mut Element<'a, Action>,
+                          tree: &mut iced::advanced::widget::Tree,
+                          event: &iced::Event,
+                          layout: iced::advanced::Layout,
+                          cursor: iced::mouse::Cursor,
+                          renderer: &crate::widget::Renderer,
+                          shell: &mut iced::advanced::Shell<'_, Action>,
+                          viewport: &iced::Rectangle| {
+                        inner.as_widget_mut().update(
+                            tree, event, layout, cursor, renderer, shell,
+                            viewport,
+                        );
+                        if let iced::Event::Mouse(
+                            iced::mouse::Event::ButtonPressed {
+                                button: iced::mouse::Button::Left,
+                                ..
+                            },
+                        ) = event
+                        {
+                            let over = cursor.is_over(layout.bounds());
+                            if over {
+                                let now = std::time::Instant::now();
+                                let is_double_click = state
+                                    .1
+                                    .is_some_and(|previous| {
+                                        now.duration_since(previous)
+                                            < std::time::Duration::from_millis(
+                                                400,
+                                            )
+                                    });
+                                state.1 = Some(now);
+                                state.0 = true;
+                                if is_double_click {
+                                    state.1 = None;
+                                    shell.publish(Action::AiEntrySelectAll {
+                                        index,
+                                        field,
+                                    });
+                                } else {
+                                    shell.publish(Action::AiEntryFocused {
+                                        index,
+                                        field,
+                                        focused: true,
+                                    });
+                                }
+                            } else {
+                                state.1 = None;
+                                if state.0 {
+                                    state.0 = false;
+                                    shell.publish(Action::AiEntryFocused {
+                                        index,
+                                        field,
+                                        focused: false,
+                                    });
+                                }
+                            }
+                        }
+                    },
+                )
+                .draw(
+                    |state: &(bool, Option<std::time::Instant>),
+                     inner: &Element<'a, Action>,
+                     tree: &iced::advanced::widget::Tree,
+                     renderer: &mut crate::widget::Renderer,
+                     theme: &Theme,
+                     style: &iced::advanced::renderer::Style,
+                     layout: iced::advanced::Layout,
+                     cursor: iced::mouse::Cursor,
+                     viewport: &iced::Rectangle| {
+                        inner.as_widget().draw(
+                            tree, renderer, theme, style, layout, cursor,
+                            viewport,
+                        );
+                        if cursor.is_over(layout.bounds()) && !state.0 {
+                            use iced::advanced::Renderer as _;
+                            renderer.fill_quad(
+                                iced::advanced::renderer::Quad {
+                                    bounds: layout.bounds(),
+                                    border: Border {
+                                        color: iced::Color::WHITE,
+                                        width: 1.5,
+                                        radius: 10.0.into(),
+                                    },
+                                    ..Default::default()
+                                },
+                                iced::Color::TRANSPARENT,
+                            );
+                        }
+                    },
+                )
+                .into();
+            let index = index;
+            let field = field;
+            crate::widget::context_menu(
+                crate::widget::context_menu::MouseButton::Right,
+                crate::widget::context_menu::Anchor::Cursor,
+                crate::widget::context_menu::ToggleBehavior::Close,
+                Some(mouse::Interaction::Pointer),
+                input_el,
+                vec![AiInputMenuEntry::Paste, AiInputMenuEntry::Copy],
+                move |entry, length| {
+                    let (label, action) = match entry {
+                        AiInputMenuEntry::Paste => (
+                            dash::tr("Paste", "Pegar"),
+                            Action::AiEntryPaste { index, field },
+                        ),
+                        AiInputMenuEntry::Copy => (
+                            dash::tr("Copy", "Copiar"),
+                            Action::AiEntryCopy { index, field },
+                        ),
+                    };
+                    button(
+                        text(label)
+                            .font(font::PRIMARY.clone())
+                            .size(status_font_size)
+                            .style(theme::text::primary),
+                    )
+                    .width(length)
+                    .padding(config.context_menu.padding.entry)
+                    .on_press(action)
+                    .into()
+                },
+            )
+            .into()
+        };
+
+    let msg_title = dash::tr("Messages", "Mensajes");
+    let msg_title_lower = msg_title.to_ascii_lowercase();
+    for (n, v, a) in msg_items {
+        let is_translate = matches!(a, PanelSetting::ToggleTranslate);
+        let matches = query_lower.is_empty()
+            || n.to_ascii_lowercase().contains(&query_lower)
+            || msg_title_lower.contains(&query_lower)
+            || (is_translate && api_query_matches);
+        if !matches {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push(Space::new().height(8).into());
+        }
+        if is_translate {
+            let translate_value = v.unwrap_or_default();
+            let mut translate_col = column![
+                make_option_row(
+                    n,
+                    translate_value,
+                    PanelSetting::ToggleTranslate,
+                ),
+                make_option_row(
+                    dash::tr("Mode", "Modo"),
+                    dash::load_translate_behavior().label().to_string(),
+                    PanelSetting::ToggleTranslateBehavior,
+                ),
+                make_option_row(
+                    dash::tr("Engine", "Motor"),
+                    dash::load_translate_engine().label().to_string(),
+                    PanelSetting::ToggleTranslateEngine,
+                ),
+            ]
+            .spacing(8)
+            .align_x(panel_align)
+            .width(Length::Fill);
+
+            if dash::load_translate_engine() == dash::TranslateEngine::Ia {
+                for (index, entry) in
+                    state.ai_entries.iter().enumerate()
+                {
+                    let api_empty = entry.api_key.trim().is_empty();
+                    let model_empty = entry.model.trim().is_empty();
+                    let url_empty = entry.url.trim().is_empty();
+                    let any_filled =
+                        !api_empty || !model_empty || !url_empty;
+                    let incomplete =
+                        any_filled && (api_empty || model_empty || url_empty);
+                    let failed = entry.failed
+                        || dash::is_ai_entry_failed(index);
+                    let invalid = incomplete || failed;
+
+                    let api_row = row![
+                        make_ai_input(
+                            index,
+                            AiField::ApiKey,
+                            "API",
+                            &entry.api_key,
+                            state.ai_focused_input
+                                == Some((index, AiField::ApiKey)),
+                            invalid,
+                        ),
+                        make_plus_button(index),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center)
+                    .width(Length::Fill);
+                    let model_row = row![
+                        make_ai_input(
+                            index,
+                            AiField::Model,
+                            "Model",
+                            &entry.model,
+                            state.ai_focused_input
+                                == Some((index, AiField::Model)),
+                            invalid,
+                        ),
+                        make_plus_button(index),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center)
+                    .width(Length::Fill);
+                    let url_row = row![
+                        make_ai_input(
+                            index,
+                            AiField::Url,
+                            "URL",
+                            &entry.url,
+                            state.ai_focused_input
+                                == Some((index, AiField::Url)),
+                            invalid,
+                        ),
+                        make_plus_button(index),
+                    ]
+                    .spacing(6)
+                    .align_y(Alignment::Center)
+                    .width(Length::Fill);
+                    translate_col = translate_col.push(
+                        column![api_row, model_row, url_row]
+                            .spacing(6)
+                            .width(Length::Fill)
+                            .align_x(panel_align),
+                    );
+                }
+            }
+
+            out.push(
+                container(translate_col)
+                    .width(Length::Fixed(inner_max_w))
+                    .padding(padding::vertical(8).horizontal(8))
+                    .style(api_bubble_style)
+                    .into(),
+            );
+        } else {
+            out.push(make_bubble(n, v, a));
+        }
+    }
 
     let notif_title = dash::tr("Notifications", "Notificaciones");
     let notif_sub_items: [(&'static str, &'static str, PanelSetting); 3] = [

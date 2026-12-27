@@ -22,8 +22,8 @@ use super::{
 use crate::buffer::{self, BuffersContext};
 use crate::client::ClientsContext;
 use crate::config::buffer::OnMessage;
-use crate::message::{self, Searchable, Source, Temporal, broadcast, source};
-use crate::target::{self, Target};
+use crate::message::{self, Searchable, Source, Temporal, source};
+
 use crate::user::Nick;
 use crate::{
     Config, Notification, Server, client, config, environment, input, reaction,

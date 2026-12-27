@@ -625,6 +625,7 @@ impl ReadCache {
         }
     }
 
+    #[allow(dead_code)]
     pub fn clear_model(&mut self) {
         if let Request::Open { clear, .. } = &mut self.requested {
             *clear = Some(Timestamp::now());
