@@ -7919,7 +7919,22 @@ impl Dashboard {
                         && !state.buffer.is_nicklist_search_focused()
                         && !ch.is_control()
                     {
-                        let copy_char = (!ch.is_whitespace()).then_some(ch);
+                        let inbox_was_hidden = self.graphical_inbox_mode
+                            == InboxMode::Auto
+                            && match &state.buffer {
+                                Buffer::Channel(ch_buf) => {
+                                    !ch_buf.graphical_inbox_visible
+                                        && ch_buf.input_view.is_empty()
+                                }
+                                Buffer::Query(q_buf) => {
+                                    !q_buf.graphical_inbox_visible
+                                        && q_buf.input_view.is_empty()
+                                }
+                                _ => false,
+                            };
+                        let copy_char = (inbox_was_hidden
+                            && !ch.is_whitespace())
+                        .then_some(ch);
                         return Task::done(Message::Pane(
                             window,
                             pane::Message::Buffer(
