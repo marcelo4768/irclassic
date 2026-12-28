@@ -43,6 +43,7 @@ const ui = {
   translatingInput: false,
   topicExpanded: false,
   topicBufferKey: '',
+  historyIndex: -1,
   initialized: false
 };
 
@@ -208,6 +209,7 @@ function updateInboxMode() {
 }
 
 function handleInputChanged() {
+  ui.historyIndex = -1;
   autoResizeInput();
   app.setDraft(els.messageInput.value);
   updateInboxMode();
@@ -220,6 +222,62 @@ function clearTextBox(input) {
     handleInputChanged();
   } else {
     input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+}
+
+function recordSentMessage(rawText) {
+  ui.historyIndex = -1;
+  const value = String(rawText ?? '');
+  if (!value.trim()) return;
+  updateState((state) => {
+    const history = Array.isArray(state.sentHistory) ? state.sentHistory : [];
+    if (history[history.length - 1] !== value) {
+      history.push(value);
+    }
+    state.sentHistory = history.slice(-20);
+  }, { silent: true });
+}
+
+function navigateInboxHistory(direction) {
+  const list = getState().sentHistory || [];
+  const input = els.messageInput;
+  if (!input) return;
+
+  const applyValue = (value) => {
+    input.value = value;
+    try {
+      input.setSelectionRange(value.length, value.length);
+    } catch (_) {
+      // ignorar
+    }
+    autoResizeInput();
+    app.setDraft(value);
+    updateInboxMode();
+  };
+
+  if (direction === -1) {
+    if (!list.length) return;
+    if (ui.historyIndex === -1) {
+      ui.historyIndex = list.length - 1;
+    } else if (ui.historyIndex > 0) {
+      ui.historyIndex -= 1;
+    }
+    applyValue(list[ui.historyIndex] ?? '');
+    return;
+  }
+
+  if (direction === 1) {
+    if (ui.historyIndex >= 0) {
+      if (ui.historyIndex < list.length - 1) {
+        ui.historyIndex += 1;
+        applyValue(list[ui.historyIndex] ?? '');
+      } else {
+        ui.historyIndex = -1;
+        clearTextBox(input);
+      }
+    } else if (input.value !== '') {
+      clearTextBox(input);
+    }
   }
 }
 
@@ -245,6 +303,7 @@ function submitInput() {
   if (!value.trim()) return;
   const ok = app.handleSend(value);
   if (!ok) return;
+  recordSentMessage(value);
   els.messageInput.value = '';
   app.setDraft('');
   autoResizeInput();
@@ -282,6 +341,7 @@ async function translateAndSend() {
     }
     const ok = app.handleSend(translated);
     if (ok) {
+      recordSentMessage(text);
       els.messageInput.value = '';
       app.setDraft('');
       autoResizeInput();
@@ -2132,34 +2192,58 @@ function bindEvents() {
   });
 
   document.addEventListener('keydown', (event) => {
-    if (event.key !== 'ArrowDown') return;
     const target = event.target;
-    if (!(target instanceof Element) || !target.matches(CLEARABLE_FIELD_SELECTOR)) return;
-    if (!target.value) return;
+    if (!(target instanceof Element)) return;
     if (target.id === 'message-input') {
+      if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
       const value = target.value;
       const caret = target.selectionEnd ?? value.length;
-      const lastLineStart = value.lastIndexOf('\n') + 1;
-      if (caret < lastLineStart && caret !== value.length) return;
-      event.preventDefault();
-      clearTextBox(target);
-    } else {
-      event.preventDefault();
-      clearTextBox(target);
+      if (event.key === 'ArrowUp') {
+        const firstNewline = value.indexOf('\n');
+        const firstLineEnd = firstNewline === -1 ? value.length : firstNewline;
+        if (caret <= firstLineEnd || ui.historyIndex >= 0) {
+          event.preventDefault();
+          navigateInboxHistory(-1);
+        }
+      } else {
+        const lastLineStart = value.lastIndexOf('\n') + 1;
+        if (caret >= lastLineStart || ui.historyIndex >= 0) {
+          event.preventDefault();
+          navigateInboxHistory(1);
+        }
+      }
+      return;
     }
+    if (!target.matches(CLEARABLE_FIELD_SELECTOR)) return;
+    if (event.key !== 'ArrowDown') return;
+    if (!target.value) return;
+    event.preventDefault();
+    clearTextBox(target);
   });
 
   document.addEventListener(
     'wheel',
     (event) => {
-      if (event.deltaY <= 0) return;
       const target = event.target;
-      if (!(target instanceof Element) || !target.matches(CLEARABLE_FIELD_SELECTOR)) return;
-      if (!target.value) return;
+      if (!(target instanceof Element)) return;
       if (target.id === 'message-input') {
-        const pendingDown = target.scrollHeight - target.clientHeight - target.scrollTop > 1;
-        if (pendingDown) return;
+        if (event.deltaY < 0) {
+          if (target.scrollTop <= 1) {
+            event.preventDefault();
+            navigateInboxHistory(-1);
+          }
+        } else if (event.deltaY > 0) {
+          const pendingDown = target.scrollHeight - target.clientHeight - target.scrollTop > 1;
+          if (!pendingDown) {
+            event.preventDefault();
+            navigateInboxHistory(1);
+          }
+        }
+        return;
       }
+      if (!target.matches(CLEARABLE_FIELD_SELECTOR)) return;
+      if (event.deltaY <= 0) return;
+      if (!target.value) return;
       event.preventDefault();
       clearTextBox(target);
     },
@@ -2168,9 +2252,15 @@ function bindEvents() {
 
   let swipeStart = null;
   const startSwipe = (x, y, target) => {
-    if (!(target instanceof Element) || !target.matches(CLEARABLE_FIELD_SELECTOR) || !target.value) {
+    if (!(target instanceof Element)) {
       swipeStart = null;
       return;
+    }
+    if (target.id !== 'message-input') {
+      if (!target.matches(CLEARABLE_FIELD_SELECTOR) || !target.value) {
+        swipeStart = null;
+        return;
+      }
     }
     swipeStart = { x, y, target };
   };
@@ -2180,9 +2270,13 @@ function bindEvents() {
     if (!start || !start.target.isConnected) return;
     const dy = y - start.y;
     const dx = x - start.x;
-    if (dy >= 24 && Math.abs(dy) > Math.abs(dx)) {
-      clearTextBox(start.target);
+    if (Math.abs(dy) <= Math.abs(dx)) return;
+    if (start.target.id === 'message-input') {
+      if (dy <= -24) navigateInboxHistory(-1);
+      else if (dy >= 24) navigateInboxHistory(1);
+      return;
     }
+    if (dy >= 24) clearTextBox(start.target);
   };
   document.addEventListener(
     'touchstart',

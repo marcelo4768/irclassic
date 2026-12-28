@@ -168,6 +168,7 @@ export function createDefaultState() {
       enabled: false
     },
     recentEmojis: [],
+    sentHistory: [],
     ignored: []
   };
 }
@@ -335,6 +336,12 @@ export function normalizeState(raw) {
 
   state.recentEmojis = Array.isArray(raw.recentEmojis)
     ? raw.recentEmojis.filter((e) => typeof e === 'string').slice(0, 30)
+    : [];
+
+  state.sentHistory = Array.isArray(raw.sentHistory)
+    ? raw.sentHistory
+        .filter((item) => typeof item === 'string' && item.trim())
+        .slice(-20)
     : [];
 
   state.ignored = Array.isArray(raw.ignored)
