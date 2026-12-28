@@ -338,7 +338,7 @@ function renderEmojiCats() {
   if (!cats) return;
   cats.innerHTML = EMOJI_CATEGORIES.map(
     (cat) =>
-      `<button type="button" class="emoji-cat ${cat.id === ui.emojiCategory ? 'active' : ''}" data-emoji-cat="${cat.id}" title="${esc(cat.label)}" role="tab" aria-selected="${cat.id === ui.emojiCategory ? 'true' : 'false'}"><span aria-hidden="true">${cat.icon}</span><span class="emoji-cat-label">${esc(cat.label)}</span></button>`
+      `<button type="button" class="emoji-cat ${cat.id === ui.emojiCategory ? 'active' : ''}" data-emoji-cat="${cat.id}" title="${esc(cat.label)}" aria-label="${esc(cat.label)}" role="tab" aria-selected="${cat.id === ui.emojiCategory ? 'true' : 'false'}"><span aria-hidden="true">${cat.icon}</span></button>`
   ).join('');
 }
 
