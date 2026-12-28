@@ -1018,7 +1018,7 @@ textarea::-webkit-scrollbar {
 .inbox-actions {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
   flex: 0 0 auto;
 }
 
@@ -1026,7 +1026,7 @@ textarea::-webkit-scrollbar {
 .actions-typing {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 8px;
 }
 
 .actions-empty .icon-btn {
@@ -1102,6 +1102,25 @@ textarea::-webkit-scrollbar {
   flex: 0 0 auto;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
   transition: transform 0.1s, border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.actions-empty .icon-btn,
+.send-btn,
+.actions-typing .emoji-inbox-btn {
+  width: 42px;
+  height: 42px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+}
+
+.actions-empty [data-action="emoji"],
+.actions-typing .emoji-inbox-btn {
+  font-size: 36px;
+  line-height: 1;
+  overflow: hidden;
 }
 
 .actions-typing .emoji-inbox-btn:hover {
@@ -2170,27 +2189,26 @@ code {
   }
 
   .inbox-actions {
-    gap: 2px;
+    gap: 8px;
   }
 
-  .actions-empty {
-    gap: 2px;
+  .actions-empty,
+  .actions-typing {
+    gap: 8px;
   }
 
-  .actions-empty .icon-btn {
-    width: 34px;
-    height: 34px;
-    font-size: 0.9rem;
-  }
-
-  .send-btn {
-    width: 38px;
-    height: 38px;
-  }
-
+  .actions-empty .icon-btn,
+  .send-btn,
   .actions-typing .emoji-inbox-btn {
     width: 38px;
     height: 38px;
+  }
+
+  .actions-empty [data-action="emoji"],
+  .actions-typing .emoji-inbox-btn {
+    font-size: 32px;
+    line-height: 1;
+    overflow: hidden;
   }
 
   .message-input {
@@ -2314,7 +2332,7 @@ code {
     margin-bottom: 12px;
     margin-left: 20px;
     margin-right: 20px;
-    padding: 10px 12px;
+    padding: 8px;
     border: 1px solid var(--border);
     border-radius: 20px;
     background: var(--panel);
