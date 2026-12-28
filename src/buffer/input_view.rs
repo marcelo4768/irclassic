@@ -143,6 +143,8 @@ pub enum Message {
     SmileyPressStart,
     SmileyPressCancel,
     SmileyHoldTick(u64),
+    SmileyHovered(bool),
+    SmileyWinkTick(u64),
     LeftHoldStart,
     LeftHoldCancel,
     LeftHoldTick(u64),
@@ -665,6 +667,7 @@ pub fn view<'a>(
     });
 
     let smiley_mode = state.smiley_btn_mode;
+    let is_winking = state.smiley_hovered || state.smiley_winking;
     let smiley_inner: Element<'a, Message> = match smiley_mode {
         1 => container(
             crate::icon::plus().size(20).style(theme::text::secondary),
@@ -683,7 +686,7 @@ pub fn view<'a>(
         .align_y(Alignment::Center)
         .into(),
         _ => container(
-            text("\u{1F642}")
+            text(if is_winking { "\u{1F609}" } else { "\u{1F642}" })
                 .line_height(LineHeight::Relative(1.0))
                 .size(34),
         )
@@ -700,6 +703,7 @@ pub fn view<'a>(
             |theme, status| {
                 let mut st = theme::button::secondary(theme, status, false);
                 st.background = None;
+                st.border = iced::Border::default();
                 st
             },
         ))
@@ -746,7 +750,8 @@ pub fn view<'a>(
         mouse_area(smiley_visual)
             .on_middle_press(Message::CyclePanelWheel(true))
             .on_right_press(Message::CycleSmileyBtnMode)
-            .on_exit(Message::LeftHoldCancel),
+            .on_enter(Message::SmileyHovered(true))
+            .on_exit(Message::SmileyHovered(false)),
     )
     .update(
         move |left_pressed_at: &mut Option<Instant>,
@@ -1531,6 +1536,7 @@ fn build_external_send_area<'a>(
     sidebar_visible: bool,
 ) -> Element<'a, Message> {
     let yellow = iced::Color::from_rgb8(0xa6, 0x8c, 0x44);
+    let is_winking = state.smiley_hovered || state.smiley_winking;
 
     if has_content && !state.chat_search_active {
         let send_en_mode = state.send_en_mode;
@@ -1752,12 +1758,57 @@ fn build_external_send_area<'a>(
 
     let smiley_tri_btn =
         |icon_el: Element<'a, Message>| -> Element<'a, Message> {
-            let base_btn = tri_btn(
-                icon_el,
-                Message::TogglePanelEmojis,
-                Some(Message::ToggleBtn0Alt),
-            );
-            decorate(mouse_area(base_btn).on_exit(Message::LeftHoldCancel))
+            let b = button(
+                container(icon_el)
+                    .width(Length::Fill)
+                    .height(Length::Fixed(
+                        (input_font_size * 1.2 + 21.0).round(),
+                    ))
+                    .align_x(Alignment::Center)
+                    .align_y(Alignment::Center),
+            )
+            .width(Length::Fixed(tri_w))
+            .height(Length::Shrink)
+            .padding(0)
+            .style(move |theme: &Theme, status| {
+                let base = theme::container::buffer_text_input(theme);
+                let active = matches!(
+                    status,
+                    button::Status::Hovered | button::Status::Pressed
+                );
+                let bubble_color =
+                    theme.styles().buffer.background_text_input;
+                button::Style {
+                    background: if line_skin {
+                        Some(theme.styles().general.background.into())
+                    } else {
+                        base.background
+                    },
+                    text_color: theme.styles().text.primary.color,
+                    border: iced::Border {
+                        radius: 10.0.into(),
+                        width: if active || line_skin { 1.5 } else { 0.0 },
+                        color: if line_skin {
+                            bubble_color
+                        } else {
+                            iced::Color::TRANSPARENT
+                        },
+                    },
+                    shadow: iced::Shadow::default(),
+                    ..Default::default()
+                }
+            })
+            .on_press(Message::TogglePanelEmojis);
+
+            let base_btn: Element<'a, Message> = mouse_area(b)
+                .interaction(mouse::Interaction::Pointer)
+                .on_right_press(Message::ToggleBtn0Alt)
+                .into();
+            decorate(
+                mouse_area(base_btn)
+                    .on_enter(Message::SmileyHovered(true))
+                    .on_exit(Message::SmileyHovered(false)),
+            )
                 .update(
                     |pressed_at: &mut Option<Instant>,
                      inner: &mut Element<'a, Message>,
@@ -1901,7 +1952,11 @@ fn build_external_send_area<'a>(
                 )
             } else {
                 smiley_tri_btn(
-                    text("\u{263A}\u{FE0E}")
+                    text(if is_winking {
+                        "\u{1F609}"
+                    } else {
+                        "\u{263A}\u{FE0E}"
+                    })
                         .size(input_font_size + 3.0)
                         .line_height(LineHeight::Relative(1.0))
                         .font(font::PRIMARY.clone())
@@ -1969,7 +2024,11 @@ fn build_external_send_area<'a>(
                 )
             } else {
                 smiley_tri_btn(
-                    text("\u{263A}\u{FE0E}")
+                    text(if is_winking {
+                        "\u{1F609}"
+                    } else {
+                        "\u{263A}\u{FE0E}"
+                    })
                         .size(input_font_size + 3.0)
                         .line_height(LineHeight::Relative(1.0))
                         .font(font::PRIMARY.clone())
@@ -2165,6 +2224,9 @@ pub struct State {
     next_upload_id: u32,
     upload_anim: f32,
     spinner_hovered: bool,
+    smiley_hovered: bool,
+    smiley_winking: bool,
+    smiley_wink_gen: u64,
     upload_abort_handles: Vec<futures::future::AbortHandle>,
     draft_reply: Option<input::DraftReply>,
     reply_preview: Option<message::ReplyPreview>,
@@ -2203,6 +2265,9 @@ impl Default for State {
             next_upload_id: 0,
             upload_anim: 0.0,
             spinner_hovered: false,
+            smiley_hovered: false,
+            smiley_winking: false,
+            smiley_wink_gen: 0,
             upload_abort_handles: Vec::new(),
             draft_reply: None,
             reply_preview: None,
@@ -2382,6 +2447,24 @@ impl State {
                 self.emoji_search.clear();
                 (Task::none(), None)
             }
+            Message::SmileyHovered(hovered) => {
+                self.smiley_hovered = hovered;
+                if !hovered {
+                    self.smiley_winking = false;
+                    self.smiley_wink_gen =
+                        self.smiley_wink_gen.wrapping_add(1);
+                    self.left_hold_gen = self.left_hold_gen.wrapping_add(1);
+                }
+                (Task::none(), None)
+            }
+            Message::SmileyWinkTick(generation) => {
+                if self.smiley_wink_gen == generation {
+                    self.smiley_winking = false;
+                    self.smiley_wink_gen =
+                        self.smiley_wink_gen.wrapping_add(1);
+                }
+                (Task::none(), None)
+            }
             Message::SmileyPressStart => {
                 self.smiley_hold_gen = self.smiley_hold_gen.wrapping_add(1);
                 let generation = self.smiley_hold_gen;
@@ -2468,7 +2551,16 @@ impl State {
                 (Task::none(), Some(Event::TogglePanelConfig))
             }
             Message::TogglePanelEmojis => {
-                (Task::none(), Some(Event::TogglePanelEmojis))
+                self.smiley_winking = true;
+                self.smiley_wink_gen = self.smiley_wink_gen.wrapping_add(1);
+                let generation = self.smiley_wink_gen;
+                (
+                    Task::perform(
+                        time::sleep(Duration::from_millis(280)),
+                        move |()| Message::SmileyWinkTick(generation),
+                    ),
+                    Some(Event::TogglePanelEmojis),
+                )
             }
             Message::TogglePanelNicks => {
                 (Task::none(), Some(Event::TogglePanelNicks))
