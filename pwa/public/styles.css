@@ -1130,7 +1130,7 @@ textarea::-webkit-scrollbar {
 .emoji-cats {
   flex: 0 0 auto;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
   justify-items: center;
   width: calc(100% - 20px);
@@ -1143,8 +1143,8 @@ textarea::-webkit-scrollbar {
 }
 
 .emoji-cat {
-  width: var(--emoji-size);
-  height: var(--emoji-size);
+  width: 100%;
+  height: calc(var(--emoji-size) - 4px);
   padding: 0;
   border-radius: 12px;
   display: inline-flex;
@@ -1153,7 +1153,7 @@ textarea::-webkit-scrollbar {
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
-  font-size: calc(var(--emoji-size) * 0.66);
+  font-size: calc(var(--emoji-size) * 0.60);
   line-height: 1;
   flex: 0 0 auto;
 }
