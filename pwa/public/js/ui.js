@@ -1357,7 +1357,67 @@ function renderMessages(view, state) {
   }
 
   const ready = aiReady(state.ai);
+  const isLightBg = hexLuminance((state.theme?.colors?.background || '#151417').replace('#', '')) > 0.55;
+  const byMsgId = new Map();
+  for (const message of buffer.messages) {
+    if (message.msgid) byMsgId.set(message.msgid, message);
+  }
   const html = [];
+
+  const bodyFor = (message) => {
+    if (message.type === 'action') {
+      return `* ${esc(message.nick)} ${renderMessageBody(message.text)}`;
+    }
+    if (message.type === 'notice') {
+      return `-${esc(message.nick)}- ${renderMessageBody(message.text)}`;
+    }
+    return renderMessageBody(message.text);
+  };
+  const translationFor = (message) =>
+    message.translated
+      ? `<div class="msg-translation"><span class="translation-label">Traducción IA</span><div class="translation-text">${renderMessageBody(message.translated)}</div></div>`
+      : '';
+  const isGroupable = (message) => message.type === 'chat' || message.type === 'action';
+  const mentionFor = (message) =>
+    !message.self && message.type !== 'notice' && isMentionText(message.text, view.nick);
+
+  const renderMessageRow = (group) => {
+    const first = group[0];
+    const mention = mentionFor(first);
+    const timeHtml = state.settings.timestamps !== false
+      ? `<span class="msg-time">${formatTime(first.time)}</span>`
+      : '';
+    const translateBtn = ready && !first.self && first.type !== 'notice'
+      ? `<button type="button" class="msg-translate-btn" data-translate-msg="${esc(first.id)}" title="Traducir con IA" ${first.translating ? 'disabled' : ''}>${first.translating ? '…' : 'IA · Traducir'}</button>`
+      : '';
+    let quoteHtml = '';
+    if (first.replyTo) {
+      const quoted = byMsgId.get(first.replyTo);
+      const quotedNick = quoted?.nick || '';
+      const quotedText = quoted ? renderMessageBody(quoted.text) : 'Mensaje citado';
+      quoteHtml = `<div class="msg-quote">${
+        quotedNick
+          ? `<span class="msg-quote-nick" style="color: ${nickColor(quotedNick, isLightBg)}">${esc(quotedNick)}</span>`
+          : ''
+      }<span class="msg-quote-text">${quotedText}</span></div>`;
+    }
+    const linesHtml = group
+      .map(
+        (message, index) =>
+          `<div class="msg-text${index > 0 ? ' msg-grouped-line' : ''}">${bodyFor(message)}</div>${translationFor(message)}`
+      )
+      .join('');
+    html.push(`<div class="msg-row ${first.self ? 'own' : ''} ${mention ? 'mention' : ''} ${first.type === 'action' ? 'action' : ''} ${first.type === 'notice' ? 'notice' : ''}" data-msg-id="${esc(first.id)}">
+      <div class="msg-bubble">
+        ${quoteHtml}
+        <div class="msg-meta">
+          <span class="msg-nick" style="color: ${nickColor(first.nick, isLightBg)}">${esc(first.nick)}</span>
+          <span class="msg-meta-right">${translateBtn}${timeHtml}</span>
+        </div>
+        ${linesHtml}
+      </div>
+    </div>`);
+  };
 
   if (!buffer.messages.length) {
     if (buffer.kind === 'channel') {
@@ -1389,7 +1449,9 @@ function renderMessages(view, state) {
       </div>`);
     }
   } else {
-    for (const message of buffer.messages) {
+    const messages = buffer.messages;
+    for (let i = 0; i < messages.length; i += 1) {
+      const message = messages[i];
       if (message.type === 'system' || message.type === 'error') {
         html.push(`<div class="msg-system ${message.type === 'error' ? 'msg-error' : ''}">${renderMessageBody(message.text)}</div>`);
         continue;
@@ -1399,36 +1461,27 @@ function renderMessages(view, state) {
         continue;
       }
 
-      const mention = !message.self && message.type !== 'notice' && isMentionText(message.text, view.nick);
-      const timeHtml = state.settings.timestamps !== false
-        ? `<span class="msg-time">${formatTime(message.time)}</span>`
-        : '';
-      const translateBtn = ready && !message.self && message.type !== 'notice'
-        ? `<button type="button" class="msg-translate-btn" data-translate-msg="${esc(message.id)}" title="Traducir con IA" ${message.translating ? 'disabled' : ''}>${message.translating ? '…' : 'IA · Traducir'}</button>`
-        : '';
-
-      let body;
-      if (message.type === 'action') {
-        body = `* ${esc(message.nick)} ${renderMessageBody(message.text)}`;
-      } else if (message.type === 'notice') {
-        body = `-${esc(message.nick)}- ${renderMessageBody(message.text)}`;
-      } else {
-        body = renderMessageBody(message.text);
+      if (!isGroupable(message)) {
+        renderMessageRow([message]);
+        continue;
       }
 
-      html.push(`<div class="msg-row ${message.self ? 'own' : ''} ${mention ? 'mention' : ''} ${message.type === 'action' ? 'action' : ''} ${message.type === 'notice' ? 'notice' : ''}" data-msg-id="${esc(message.id)}">
-        <div class="msg-meta">
-          <span class="msg-nick">${esc(message.nick)}</span>
-          ${timeHtml}
-          ${translateBtn}
-        </div>
-        <div class="msg-bubble"><div class="msg-text">${body}</div></div>
-        ${
-          message.translated
-            ? `<div class="msg-translation"><span class="translation-label">Traducción IA</span><div class="translation-text">${renderMessageBody(message.translated)}</div></div>`
-            : ''
-        }
-      </div>`);
+      const mention = mentionFor(message);
+      const group = [message];
+      let j = i + 1;
+      while (j < messages.length) {
+        const next = messages[j];
+        if (!isGroupable(next)) break;
+        if (next.type !== message.type) break;
+        if (String(next.nick || '').toLowerCase() !== String(message.nick || '').toLowerCase()) break;
+        if (Boolean(next.self) !== Boolean(message.self)) break;
+        if (next.replyTo) break;
+        if (mentionFor(next) !== mention) break;
+        group.push(next);
+        j += 1;
+      }
+      renderMessageRow(group);
+      i = j - 1;
     }
   }
 

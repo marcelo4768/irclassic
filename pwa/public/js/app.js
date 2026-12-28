@@ -112,7 +112,9 @@ function addSystem(rt, key, text, type = 'system') {
     text,
     type,
     self: false,
-    tags: {}
+    tags: {},
+    msgid: '',
+    replyTo: ''
   });
 }
 
@@ -169,7 +171,9 @@ function handleIncomingMessage(rt, payload) {
     text,
     type: type || 'chat',
     self,
-    tags: tags || {}
+    tags: tags || {},
+    msgid: String(payload.tags?.msgid || '').trim(),
+    replyTo: String(payload.tags?.['+draft/reply'] || payload.tags?.reply || '').trim()
   });
 
   const state = getState();
@@ -405,7 +409,9 @@ function handleNumeric(rt, payload) {
         text: `Error ${codeLabel}: ${text || 'error del servidor'}`,
         type: 'error',
         self: false,
-        tags: {}
+        tags: {},
+        msgid: '',
+        replyTo: ''
       });
       if (targetBuffer.key !== (getState().activeBuffers[rt.id] || '@server')) {
         targetBuffer.unread += 1;
@@ -686,7 +692,9 @@ function echoMessage(rt, buffer, text, type = 'chat') {
     text,
     type,
     self: true,
-    tags: {}
+    tags: {},
+    msgid: '',
+    replyTo: ''
   });
   buffer.draft = '';
 }
