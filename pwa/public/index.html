@@ -40,6 +40,9 @@
         <div class="server-list-wrap">
           <div id="server-list" class="server-list"></div>
         </div>
+        <div class="panel-search-wrap">
+          <input id="servers-filter" class="text-input" type="search" placeholder="Filtrar servidores o salas…" autocomplete="off" spellcheck="false">
+        </div>
         <div class="zone-footer">
           <button type="button" class="footer-btn" id="settings-footer-btn" data-action="open-settings" data-tab="zones" title="Configuración">
             <span aria-hidden="true">⚙</span> Configuración
@@ -112,10 +115,10 @@
             <button type="button" class="icon-btn" data-action="toggle-users" title="Ocultar lista de usuarios" aria-label="Ocultar lista de usuarios">✕</button>
           </div>
         </div>
-        <div class="users-filter-wrap">
+        <div id="users-list" class="users-list"></div>
+        <div class="users-filter-wrap panel-search-wrap">
           <input id="users-filter" class="text-input" type="search" placeholder="Filtrar usuarios…" autocomplete="off" aria-label="Filtrar usuarios">
         </div>
-        <div id="users-list" class="users-list"></div>
       </aside>
 
       <aside id="zone-emoji" class="zone zone-emoji zone-collapsed" data-side="right" aria-label="Selector de emojis">

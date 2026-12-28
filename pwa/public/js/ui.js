@@ -27,10 +27,12 @@ const els = {};
 
 const ui = {
   mobileView: 'chat',
+  serverFilter: '',
   userFilter: '',
   emojiCategory: 'recent',
   emojiQuery: '',
   settingsTab: 'zones',
+  settingsQuery: '',
   serverDraft: null,
   returnBuffer: null,
   resetSettingsScroll: false,
@@ -1055,27 +1057,39 @@ function renderSettings(state) {
   const activeTab = tabs.some(([id]) => id === ui.settingsTab) ? ui.settingsTab : 'zones';
   ui.settingsTab = activeTab;
 
+  const query = ui.settingsQuery.trim().toLowerCase();
   let content;
-  switch (activeTab) {
-    case 'servers':
-      content = renderServersTab(state);
-      break;
-    case 'themes':
-      content = renderThemesTab(state);
-      break;
-    case 'ai':
-      content = renderAiTab(state);
-      break;
-    case 'upload':
-      content = renderUploadTab(state);
-      break;
-    case 'notifications':
-      content = renderNotificationsTab(state);
-      break;
-    case 'zones':
-    default:
-      content = renderZonesTab(state);
-      break;
+  if (query) {
+    content = [
+      renderZonesTab(state),
+      renderServersTab(state),
+      renderThemesTab(state),
+      renderAiTab(state),
+      renderUploadTab(state),
+      renderNotificationsTab(state)
+    ].join('');
+  } else {
+    switch (activeTab) {
+      case 'servers':
+        content = renderServersTab(state);
+        break;
+      case 'themes':
+        content = renderThemesTab(state);
+        break;
+      case 'ai':
+        content = renderAiTab(state);
+        break;
+      case 'upload':
+        content = renderUploadTab(state);
+        break;
+      case 'notifications':
+        content = renderNotificationsTab(state);
+        break;
+      case 'zones':
+      default:
+        content = renderZonesTab(state);
+        break;
+    }
   }
 
   const tabsHtml = tabs
@@ -1095,9 +1109,34 @@ function renderSettings(state) {
     </div>
     <nav class="settings-tabs" role="tablist" aria-label="Secciones de configuración">${tabsHtml}</nav>
     <div class="settings-content">${content}</div>
+  </div>
+  <div class="settings-search-wrap panel-search-wrap">
+    <input id="settings-search" class="text-input" type="search" placeholder="Buscar en configuración…" value="${esc(ui.settingsQuery)}" autocomplete="off" spellcheck="false" aria-label="Buscar en configuración">
   </div>`;
   els.settingsPanel.scrollTop = previousScroll;
+  applySettingsFilter();
   restoreSettingsFocus(focused);
+}
+
+function applySettingsFilter() {
+  const query = ui.settingsQuery.trim().toLowerCase();
+  const cards = els.settingsPanel.querySelectorAll(
+    '.card-row, .card-panel, .server-config-card, .theme-card'
+  );
+  cards.forEach((card) => {
+    const match = !query || String(card.textContent || '').toLowerCase().includes(query);
+    card.classList.toggle('search-hidden', !match);
+  });
+  els.settingsPanel.querySelectorAll('.settings-section').forEach((section) => {
+    if (!query) {
+      section.classList.remove('search-hidden');
+      return;
+    }
+    const hasMatch = section.querySelector(
+      '.card-row:not(.search-hidden), .card-panel:not(.search-hidden), .server-config-card:not(.search-hidden), .theme-card:not(.search-hidden)'
+    );
+    section.classList.toggle('search-hidden', !hasMatch);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1165,14 +1204,23 @@ function renderServerList(view) {
   };
 
   const parts = [];
+  const filter = ui.serverFilter.trim().toLowerCase();
   for (const server of view.servers) {
     const isActiveServer = server.id === view.activeServerId;
     const activeKey = isActiveServer && !view.settingsOpen ? view.activeBufferKey : '';
     const canDisconnect = ['connected', 'connecting', 'reconnecting'].includes(server.status);
     const statusLabel = labels[server.status] || server.status;
+    const serverMatches = !filter ||
+      server.name.toLowerCase().includes(filter) ||
+      String(server.host || '').toLowerCase().includes(filter) ||
+      String(server.nick || '').toLowerCase().includes(filter);
+    const matchingBuffers = !filter || serverMatches
+      ? server.buffers
+      : server.buffers.filter((buffer) => String(buffer.name || '').toLowerCase().includes(filter));
+    if (filter && !serverMatches && !matchingBuffers.length) continue;
 
     let buffersHtml = '';
-    for (const buffer of server.buffers) {
+    for (const buffer of matchingBuffers) {
       const active = activeKey === buffer.key;
       const kindLabel = buffer.kind === 'channel' ? '#' : '@';
       buffersHtml += `<div class="buffer-row ${active ? 'active' : ''}">
@@ -1185,7 +1233,7 @@ function renderServerList(view) {
       </div>`;
     }
     if (!buffersHtml) {
-      buffersHtml = '<p class="server-empty">Sin canales abiertos</p>';
+      buffersHtml = filter ? '' : '<p class="server-empty">Sin canales abiertos</p>';
     }
 
     parts.push(`<section class="server-group ${isActiveServer ? 'active-server' : ''}" data-server-id="${esc(server.id)}">
@@ -1207,6 +1255,10 @@ function renderServerList(view) {
       <div class="server-meta">${esc(server.host)}:${esc(server.port)}${server.nick ? ` · ${esc(server.nick)}` : ''} · <span>${esc(statusLabel)}</span></div>
       <div class="server-buffers">${buffersHtml}</div>
     </section>`);
+  }
+  if (filter && !parts.length) {
+    els.serverList.innerHTML = '<p class="empty-hint">Sin resultados para el filtro.</p>';
+    return;
   }
   els.serverList.innerHTML = parts.join('');
 }
@@ -1476,6 +1528,13 @@ function handleSettingsEvent(event) {
   const target = event.target;
   if (!(target instanceof Element)) return;
   const type = event.type;
+
+  if (target.id === 'settings-search') {
+    if (type !== 'input') return;
+    ui.settingsQuery = target.value;
+    renderSettings(getState());
+    return;
+  }
 
   const serverField = target.dataset.serverField;
   if (serverField) {
@@ -1892,6 +1951,7 @@ function cacheElements() {
   els.zoneUsers = $('zone-users');
   els.zoneChat = $('zone-chat');
   els.serverList = $('server-list');
+  els.serversFilter = $('servers-filter');
   els.usersList = $('users-list');
   els.usersCount = $('users-count');
   els.usersFilter = $('users-filter');
@@ -1968,6 +2028,13 @@ function bindEvents() {
     els.fileInput.value = '';
     if (files.length) handleFilesUpload(files);
   });
+
+  if (els.serversFilter) {
+    els.serversFilter.addEventListener('input', () => {
+      ui.serverFilter = els.serversFilter.value;
+      renderServerList(app.getView());
+    });
+  }
 
   els.usersFilter.addEventListener('input', () => {
     ui.userFilter = els.usersFilter.value;

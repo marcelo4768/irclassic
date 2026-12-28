@@ -1166,7 +1166,7 @@ textarea::-webkit-scrollbar {
   flex: 0 0 auto;
   width: calc(100% - 20px);
   height: 38px;
-  margin: 0 10px 10px;
+  margin: 10px;
   border-radius: 10px;
 }
 
@@ -1214,8 +1214,8 @@ textarea::-webkit-scrollbar {
 /* Lista de usuarios                                                          */
 /* -------------------------------------------------------------------------- */
 
-.users-filter-wrap {
-  padding: 10px 10px 4px;
+.panel-search-wrap {
+  padding: 10px;
   flex: 0 0 auto;
 }
 
@@ -1324,6 +1324,19 @@ textarea::-webkit-scrollbar {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+
+.settings-search-wrap {
+  position: sticky;
+  bottom: 0;
+  padding: 10px;
+  background: var(--bg);
+  z-index: 6;
+  flex: 0 0 auto;
+}
+
+.search-hidden {
+  display: none !important;
 }
 
 .settings-head {
@@ -2032,7 +2045,6 @@ code {
 
   .zone-emoji .emoji-search {
     height: 40px;
-    margin-bottom: 12px;
   }
 
   .zone-servers .zone-header .brand {
