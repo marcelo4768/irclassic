@@ -203,74 +203,6 @@ function updateInboxMode() {
     btn.classList.toggle('active', emojiOpen);
     btn.setAttribute('aria-expanded', emojiOpen ? 'true' : 'false');
   });
-  updateInboxRecents(empty);
-}
-
-function updateInboxRecents(empty) {
-  const label = els.inboxFocusedLabel;
-  const strip = els.inboxRecentsStrip;
-  if (!label || !strip) return;
-  const view = app && app.getView ? app.getView() : null;
-  const settingsOpen = Boolean(view && view.settingsOpen);
-  if (!empty || settingsOpen) {
-    label.classList.add('hidden');
-    label.textContent = '';
-    strip.classList.add('hidden');
-    strip.innerHTML = '';
-    return;
-  }
-
-  const activeBuffer = view ? view.activeBuffer : null;
-  if (activeBuffer && activeBuffer.name) {
-    label.textContent = activeBuffer.name;
-    label.classList.remove('hidden');
-  } else {
-    label.classList.add('hidden');
-    label.textContent = '';
-  }
-
-  const state = getState();
-  if (state.settings.inboxRecents === false) {
-    strip.classList.add('hidden');
-    strip.innerHTML = '';
-    return;
-  }
-
-  const recents = [];
-  if (view && Array.isArray(view.servers)) {
-    for (const server of view.servers) {
-      for (const buffer of server.buffers || []) {
-        if (buffer.kind !== 'channel') continue;
-        if (server.id === view.activeServerId && buffer.key === view.activeBufferKey) continue;
-        recents.push({
-          serverId: server.id,
-          key: buffer.key,
-          name: buffer.name,
-          unread: buffer.unread || 0,
-          mention: buffer.mention || 0
-        });
-      }
-    }
-  }
-
-  if (!recents.length) {
-    strip.classList.add('hidden');
-    strip.innerHTML = '';
-    return;
-  }
-
-  strip.innerHTML = recents
-    .map((room) => {
-      const cls = room.mention ? 'has-mention' : room.unread ? 'has-unread' : '';
-      return `<button type="button" class="inbox-recent-pill ${cls}" role="listitem" data-recent-server="${esc(room.serverId)}" data-recent-buffer="${esc(room.key)}" title="${esc(room.name)}">${esc(room.name)}</button>`;
-    })
-    .join('');
-  strip.classList.remove('hidden');
-  strip.style.justifyContent = 'flex-end';
-  strip.scrollLeft = 0;
-  if (strip.scrollWidth > strip.clientWidth) {
-    strip.style.justifyContent = 'flex-start';
-  }
 }
 
 function handleInputChanged() {
@@ -818,15 +750,6 @@ function renderZonesTab(state) {
           <label class="checkbox-label"><input type="checkbox" data-setting="topicBubble" ${settings.topicBubble !== false ? 'checked' : ''}> Mostrar burbuja de Topic</label>
         </div>
       </div>
-      <div class="inbox-recents-setting card-row">
-        <div class="setting-info">
-          <strong>Salas no enfocadas en el inbox vacío</strong>
-          <span>Muestra las demás salas abiertas alineadas a la derecha en la mitad derecha de la caja de texto cuando está vacía, con scroll/swipe horizontal.</span>
-        </div>
-        <div class="setting-controls">
-          <label class="checkbox-label"><input type="checkbox" data-setting="inboxRecents" ${settings.inboxRecents !== false ? 'checked' : ''}> Salas no enfocadas en el inbox vacío</label>
-        </div>
-      </div>
       <div class="emoji-size-setting card-row">
         <div class="setting-info">
           <strong>Tamaño de emojis y ancho de paneles</strong>
@@ -1188,7 +1111,7 @@ function renderSettings(state) {
     <div class="settings-content">${content}</div>
   </div>
   <div class="settings-search-wrap panel-search-wrap">
-    <input id="settings-search" class="text-input" type="search" value="${esc(ui.settingsQuery)}" autocomplete="off" spellcheck="false" aria-label="Buscar en configuración">
+    <input id="settings-search" class="text-input" type="search" placeholder="Buscar en configuración…" value="${esc(ui.settingsQuery)}" autocomplete="off" spellcheck="false" aria-label="Buscar en configuración">
   </div>`;
   els.settingsPanel.scrollTop = previousScroll;
   applySettingsFilter();
@@ -1726,14 +1649,6 @@ function handleSettingsEvent(event) {
     return;
   }
 
-  if (target.dataset.setting === 'inboxRecents') {
-    if (type !== 'change') return;
-    updateState((state) => {
-      state.settings.inboxRecents = target.checked;
-    });
-    return;
-  }
-
   if (target.dataset.setting === 'emojiSize') {
     if (type !== 'input' && type !== 'change') return;
     const size = Math.min(60, Math.max(40, Math.round(Number(target.value) || 50)));
@@ -1953,17 +1868,6 @@ function handleClick(event) {
     return;
   }
 
-  const recentPill = target.closest('[data-recent-server][data-recent-buffer]');
-  if (recentPill) {
-    const serverId = recentPill.dataset.recentServer;
-    const bufferKey = recentPill.dataset.recentBuffer;
-    if (serverId && bufferKey) {
-      ui.mobileView = 'chat';
-      app.openBuffer(serverId, bufferKey);
-    }
-    return;
-  }
-
   const actionElement = target.closest('[data-action]');
   if (actionElement) {
     handleAction(actionElement, event);
@@ -2061,10 +1965,7 @@ function cacheElements() {
   els.chatBody = $('chat-body');
   els.inbox = $('inbox');
   els.inboxRestoreWrap = $('inbox-restore-wrap');
-  els.inboxInputWrap = $('inbox-input-wrap');
   els.messageInput = $('message-input');
-  els.inboxFocusedLabel = $('inbox-focused-label');
-  els.inboxRecentsStrip = $('inbox-recents-strip');
   els.inboxActions = $('inbox-actions');
   els.actionsEmpty = els.inboxActions.querySelector('.actions-empty');
   els.actionsTyping = els.inboxActions.querySelector('.actions-typing');
@@ -2147,21 +2048,6 @@ function bindEvents() {
   els.settingsPanel.addEventListener('submit', handleSettingsSubmit);
   els.settingsPanel.addEventListener('input', handleSettingsEvent);
   els.settingsPanel.addEventListener('change', handleSettingsEvent);
-
-  if (els.inboxRecentsStrip) {
-    els.inboxRecentsStrip.addEventListener(
-      'wheel',
-      (event) => {
-        const strip = els.inboxRecentsStrip;
-        if (!strip || strip.scrollWidth <= strip.clientWidth) return;
-        const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
-        if (!delta) return;
-        event.preventDefault();
-        strip.scrollLeft += delta;
-      },
-      { passive: false }
-    );
-  }
 
   if (els.emojiSearch) {
     els.emojiSearch.addEventListener('input', () => {

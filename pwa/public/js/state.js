@@ -143,7 +143,6 @@ export function createDefaultState() {
       inbox: { visibility: 'always', side: 'right', open: true },
       timestamps: true,
       topicBubble: true,
-      inboxRecents: true,
       emojiSize: 50
     },
     theme: {
@@ -274,9 +273,6 @@ export function normalizeState(raw) {
   state.settings.topicBubble = settings.topicBubble === undefined
     ? true
     : Boolean(settings.topicBubble);
-  state.settings.inboxRecents = settings.inboxRecents === undefined
-    ? true
-    : Boolean(settings.inboxRecents);
   const rawEmojiSize = Number(settings.emojiSize);
   state.settings.emojiSize = Number.isFinite(rawEmojiSize)
     ? Math.min(60, Math.max(40, Math.round(rawEmojiSize)))
