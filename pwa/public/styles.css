@@ -228,8 +228,9 @@ textarea::-webkit-scrollbar {
   min-width: 0;
 }
 
-#zone-servers .brand {
-  display: none;
+.zone-servers .brand,
+#zone-servers .zone-header {
+  display: none !important;
 }
 
 .brand img {
