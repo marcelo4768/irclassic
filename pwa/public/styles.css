@@ -1135,6 +1135,14 @@ textarea::-webkit-scrollbar {
   color: var(--accent);
 }
 
+.actions-empty [data-action="emoji"]:hover,
+.actions-empty [data-action="emoji"].active,
+.actions-typing .emoji-inbox-btn:hover,
+.actions-typing .emoji-inbox-btn.active {
+  border-color: var(--border);
+  box-shadow: none;
+}
+
 .upload-progress {
   position: absolute;
   right: 18px;
@@ -1289,9 +1297,12 @@ textarea::-webkit-scrollbar {
 }
 
 .panel-search-wrap input,
+.panel-search-wrap input[type="search"],
 .emoji-search,
-.settings-search-wrap input {
-  background: var(--bg);
+.emoji-search[type="search"],
+.settings-search-wrap input,
+.settings-search-wrap input[type="search"] {
+  background: var(--bg) !important;
 }
 
 .users-list {

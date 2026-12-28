@@ -47,6 +47,7 @@ const ui = {
 };
 
 const $ = (id) => document.getElementById(id);
+const emojiWinkTimers = new WeakMap();
 
 const ESCAPE_MAP = {
   '&': '&amp;',
@@ -368,7 +369,22 @@ function resetEmojiToRecent() {
   if (search) search.value = '';
 }
 
-function toggleEmojiPicker() {
+function toggleEmojiPicker(button) {
+  const emojiButtons = document.querySelectorAll('.inbox [data-action="emoji"]');
+  const target = button instanceof Element ? button : emojiButtons[0];
+  if (target) {
+    target.textContent = '😉';
+    const previousTimer = emojiWinkTimers.get(target);
+    if (previousTimer) clearTimeout(previousTimer);
+    const timer = setTimeout(() => {
+      emojiWinkTimers.delete(target);
+      if (target.dataset.emojiHover !== '1') {
+        target.textContent = '😊';
+      }
+    }, 280);
+    emojiWinkTimers.set(target, timer);
+  }
+
   if (isMobileViewport()) {
     const open = ui.mobileView !== 'emoji';
     ui.mobileView = open ? 'emoji' : 'chat';
@@ -1780,7 +1796,7 @@ function handleAction(element, event) {
       if (!ui.uploadBusy) els.fileInput.click();
       break;
     case 'emoji':
-      toggleEmojiPicker();
+      toggleEmojiPicker(element);
       break;
     case 'send':
       submitInput();
@@ -2055,6 +2071,21 @@ function bindEvents() {
       renderEmojiGrid();
     });
   }
+
+  document.querySelectorAll('.inbox [data-action="emoji"]').forEach((btn) => {
+    const enter = () => {
+      btn.dataset.emojiHover = '1';
+      btn.textContent = '😉';
+    };
+    const leave = () => {
+      delete btn.dataset.emojiHover;
+      btn.textContent = '😊';
+    };
+    btn.addEventListener('pointerenter', enter);
+    btn.addEventListener('pointerleave', leave);
+    btn.addEventListener('mouseover', enter);
+    btn.addEventListener('mouseout', leave);
+  });
 
   subscribe((state, meta) => {
     if (meta?.silent) return;
