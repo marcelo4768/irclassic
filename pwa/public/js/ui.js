@@ -1252,7 +1252,6 @@ function renderServerList(view) {
           }
         </div>
       </div>
-      <div class="server-meta">${esc(server.host)}:${esc(server.port)}${server.nick ? ` · ${esc(server.nick)}` : ''} · <span>${esc(statusLabel)}</span></div>
       <div class="server-buffers">${buffersHtml}</div>
     </section>`);
   }
