@@ -196,6 +196,15 @@ body,
   .zone-collapsed {
     display: none !important;
   }
+  .chat-header {
+    display: none !important;
+  }
+  .zone-servers,
+  .zone-users,
+  .zone-emoji {
+    border: 1px solid var(--border);
+    border-radius: 18px;
+  }
 }
 
 /* --- Cabecera y zona de chat --- */
