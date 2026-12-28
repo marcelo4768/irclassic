@@ -1052,12 +1052,13 @@ body,
   width: 50%;
 }
 
+/* Inbox inner container */
 .inbox-inner {
   display: flex;
   align-items: flex-end;
-  gap: 8px;
+  gap: 10px;
   width: 100%;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   transition: width 0.2s;
 }
 
@@ -1104,6 +1105,51 @@ body,
   -webkit-overflow-scrolling: touch;
   padding: 4px 8px;
   gap: 4px;
+  white-space: nowrap;
+}
+
+/* Focused room label */
+.inbox-focused-room {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 0.72rem;
+}
+
+/* When inboxRecents is active and inbox empty, split layout */
+.inbox.recents-active .inbox-split > textarea {
+  width: 50%;
+}
+
+.inbox.recents-active .inbox-focused-room {
+  display: block;
+}
+
+.inbox.recents-active .inbox-divider {
+  display: block;
+}
+
+.inbox.recents-active .inbox-recents-strip {
+  display: block;
+  width: 50%;
+}
+
+/* Non-split (normal) inbox mode */
+.inbox:not(.recents-active) .inbox-inner {
+  width: calc(100% - 40px);
+  max-width: none;
+  margin: 12px 20px 20px 20px;
+  padding: 10px 14px;
+}
+
+/* Mobile inbox - full width */
+@media (max-width: 820px) {
+  .inbox {
+    padding: 10px 8px 8px;
+  }
+  .inbox-inner {
+    gap: 4px;
+  }
 }
 
 .inbox-split > .inbox-recents-strip .recents-pill {

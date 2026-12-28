@@ -215,11 +215,15 @@ function updateInboxMode() {
 function toggleInboxRecents(isEmpty) {
   const inboxRecents = getState().settings.inboxRecents;
   const messageInput = els.messageInput;
+  const inbox = els.inbox;
   const inboxDivider = els.inboxDividerspan || document.getElementById('inbox-divider');
   const inboxRecentsStrip = els.inboxRecentsStripEl || document.getElementById('inbox-recents-strip');
-  if (!inboxDivider || !inboxRecentsStrip) return;
+  const inboxFocusedRoom = els.inboxFocusedRoom || document.getElementById('inbox-focused-room');
+  if (!inboxDivider || !inboxRecentsStrip || !inboxFocusedRoom) return;
   
   const empty = isEmpty || messageInput.value.trim().length === 0;
+  const view = app.getView ? app.getView() : null;
+  const activeBufferKey = view ? `${view.activeServerId}|${view.activeBufferKey || ''}` : '';
   
   if (inboxRecents && empty) {
     // Show the split layout
@@ -227,7 +231,17 @@ function toggleInboxRecents(isEmpty) {
     messageInput.style.flexBasis = '50%';
     inboxDivider.classList.remove('hidden');
     inboxRecentsStrip.classList.remove('hidden');
-    // Populate the recents strip
+    inboxFocusedRoom.classList.remove('hidden');
+    
+    // Show focused room name on the left
+    if (view && view.activeBuffer && view.activeBuffer.name) {
+      inboxFocusedRoom.textContent = esc(view.activeBuffer.name);
+      inboxFocusedRoom.classList.remove('hidden');
+    } else {
+      inboxFocusedRoom.classList.add('hidden');
+    }
+    
+    // Populate the recents strip (unfocused channels only)
     populateRecentsStrip();
   } else {
     // Hide the split layout, textarea takes full width
@@ -235,6 +249,7 @@ function toggleInboxRecents(isEmpty) {
     messageInput.style.flexBasis = '';
     inboxDivider.classList.add('hidden');
     inboxRecentsStrip.classList.add('hidden');
+    inboxFocusedRoom.classList.add('hidden');
   }
 }
 
@@ -244,13 +259,16 @@ function populateRecentsStrip() {
   const recentsStrip = $('inbox-recents-strip');
   if (!recentsStrip) return;
   
-  // Collect all open channels from all servers
+  // Collect all open channels from all servers, EXCLUDING the currently focused buffer
   const allChannels = [];
+  const focusedBufferKey = view ? `${view.activeServerId}|${view.activeBuffer?.key || ''}` : '';
   
   if (state.servers && state.servers.length) {
     state.servers.forEach(server => {
       if (server.buffers) {
         server.buffers.forEach(buffer => {
+          // Skip the currently focused buffer
+          if (focusedBufferKey && `${server.id}|${buffer.key}` === focusedBufferKey) return;
           if (buffer.kind === 'channel' && buffer.open) {
             const unread = buffer.unread || 0;
             const hasMention = buffer.mention ? true : false;
@@ -1960,6 +1978,14 @@ function handleClick(event) {
 
   const actionElement = target.closest('[data-action]');
   if (actionElement) {
+    if (actionElement.dataset.action === 'recents-pill') {
+      const channelName = actionElement.dataset.channel;
+      const serverId = actionElement.dataset.server;
+      if (channelName && serverId) {
+        app.openBuffer(serverId, channelName);
+      }
+      return;
+    }
     handleAction(actionElement, event);
     return;
   }
