@@ -49,38 +49,22 @@ export const THEME_PRESETS = {
 
 export const DEFAULT_THEME_NAME = 'IRClassic Dark';
 
-// Servidores preconfigurados (equivalentes a servidores preconfigurados.txt):
-// Libera, Zona y Mango.
+// Servidores preconfigurados por defecto con WebSocket directo: Libera y Mango.
 export const DEFAULT_SERVERS = [
   {
     id: 'libera',
     name: 'Libera',
-    host: 'irc.libera.chat',
-    port: 6697,
+    host: 'web.libera.chat',
+    port: 443,
     tls: true,
-    websocket: false,
-    wsUrl: '',
+    websocket: true,
+    wsUrl: 'wss://web.libera.chat/webirc/websocket/',
     nick: 'irclassic',
     channels: '#irclassic',
     saslUser: '',
     saslPass: '',
     postCommand: '',
-    autoConnect: false
-  },
-  {
-    id: 'zona',
-    name: 'Zona',
-    host: 'irc.chatzona.org',
-    port: 6667,
-    tls: false,
-    websocket: false,
-    wsUrl: '',
-    nick: 'Guest',
-    channels: '#Chile',
-    saslUser: '',
-    saslPass: '',
-    postCommand: '',
-    autoConnect: false
+    autoConnect: true
   },
   {
     id: 'mango',
@@ -89,7 +73,7 @@ export const DEFAULT_SERVERS = [
     port: 443,
     tls: true,
     websocket: true,
-    wsUrl: '',
+    wsUrl: 'wss://irc.mangoirc.chat/',
     nick: 'Guest',
     channels: '#mango',
     saslUser: '',
@@ -134,7 +118,6 @@ export function createDefaultState() {
     activeServerId: 'mango',
     activeBuffers: {
       libera: '@server',
-      zona: '@server',
       mango: '@server'
     },
     settings: {
