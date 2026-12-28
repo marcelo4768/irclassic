@@ -120,6 +120,7 @@ export function createDefaultState() {
     settings: {
       serversZone: { visibility: 'always', side: 'left', open: true },
       usersZone: { visibility: 'always', side: 'right', open: true },
+      emojiZone: { visibility: 'auto', side: 'right', open: false },
       inbox: { visibility: 'always', side: 'right', open: true },
       timestamps: true,
       topicBubble: true
@@ -204,7 +205,9 @@ function normalizeServer(raw, index) {
 function normalizeZone(raw, defaults) {
   const source = isObject(raw) ? raw : {};
   return {
-    visibility: source.visibility === 'auto' ? 'auto' : 'always',
+    visibility: source.visibility === 'auto' || source.visibility === 'always'
+      ? source.visibility
+      : defaults.visibility,
     side: source.side === 'left' || source.side === 'right' ? source.side : defaults.side,
     open: source.open === undefined ? defaults.open : Boolean(source.open)
   };
@@ -240,6 +243,7 @@ export function normalizeState(raw) {
   const settings = isObject(raw.settings) ? raw.settings : {};
   state.settings.serversZone = normalizeZone(settings.serversZone, defaults.settings.serversZone);
   state.settings.usersZone = normalizeZone(settings.usersZone, defaults.settings.usersZone);
+  state.settings.emojiZone = normalizeZone(settings.emojiZone, defaults.settings.emojiZone);
   state.settings.inbox = normalizeZone(settings.inbox, defaults.settings.inbox);
   state.settings.timestamps = settings.timestamps === undefined
     ? true
@@ -324,6 +328,7 @@ function readStorage() {
 
 export function loadState() {
   currentState = normalizeState(readStorage());
+  saveState();
   return currentState;
 }
 

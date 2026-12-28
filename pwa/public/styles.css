@@ -172,6 +172,20 @@ a:hover {
   border-left: 1px solid var(--border);
 }
 
+.zone-emoji {
+  flex: 0 0 272px;
+  width: 272px;
+  background: var(--panel);
+}
+
+.zone-emoji[data-side="left"] {
+  order: 2;
+}
+
+.zone-emoji[data-side="right"] {
+  order: 5;
+}
+
 @media (min-width: 821px) {
   .zone-collapsed {
     display: none !important;
@@ -1051,6 +1065,30 @@ a:hover {
   cursor: wait;
 }
 
+.actions-typing .emoji-inbox-btn {
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bubble);
+  color: var(--text);
+  font-size: 1.05rem;
+  flex: 0 0 auto;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.12);
+  transition: transform 0.1s, border-color 0.15s, background 0.15s, color 0.15s;
+}
+
+.actions-typing .emoji-inbox-btn:hover {
+  border-color: var(--accent-line);
+  color: var(--accent);
+}
+
+.actions-typing .emoji-inbox-btn.active {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
 .upload-progress {
   position: absolute;
   right: 18px;
@@ -1073,41 +1111,14 @@ a:hover {
 /* Selector de emojis                                                         */
 /* -------------------------------------------------------------------------- */
 
-.emoji-picker {
-  position: absolute;
-  bottom: calc(100% + 8px);
-  right: 14px;
-  width: min(370px, calc(100vw - 24px));
-  max-height: 390px;
-  display: flex;
-  flex-direction: column;
-  background: var(--panel);
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.38);
-  z-index: 30;
-  overflow: hidden;
-}
-
-.inbox[data-side="left"] .emoji-picker {
-  left: 14px;
-  right: auto;
-}
-
-.emoji-picker-head {
-  padding: 10px;
-  border-bottom: 1px solid var(--border);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  background: var(--panel-2);
-}
-
 .emoji-cats {
+  flex: 0 0 auto;
   display: flex;
   gap: 4px;
   overflow-x: auto;
-  padding-bottom: 2px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--panel-2);
 }
 
 .emoji-cat {
@@ -1136,15 +1147,18 @@ a:hover {
 }
 
 .emoji-search {
-  height: 34px;
+  flex: 0 0 auto;
+  width: calc(100% - 20px);
+  height: 38px;
+  margin: 0 10px 10px;
   border-radius: 10px;
 }
 
 .emoji-grid {
   flex: 1;
-  min-height: 120px;
+  min-height: 0;
   overflow-y: auto;
-  padding: 8px;
+  padding: 10px;
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(38px, 1fr));
   gap: 3px;
@@ -1881,7 +1895,8 @@ code {
 /* -------------------------------------------------------------------------- */
 
 @media (max-width: 1100px) and (min-width: 821px) {
-  .zone-servers {
+  .zone-servers,
+  .zone-emoji {
     flex-basis: 238px;
     width: 238px;
   }
@@ -1968,8 +1983,18 @@ code {
 
   .app[data-mobile-view="servers"] .zone-servers,
   .app[data-mobile-view="chat"] .zone-chat,
-  .app[data-mobile-view="users"] .zone-users {
+  .app[data-mobile-view="users"] .zone-users,
+  .app[data-mobile-view="emoji"] .zone-emoji {
     display: flex;
+  }
+
+  .zone-emoji {
+    background: var(--panel);
+  }
+
+  .zone-emoji .emoji-search {
+    height: 40px;
+    margin-bottom: 12px;
   }
 
   .zone-servers .zone-header .brand {
@@ -2034,6 +2059,11 @@ code {
     height: 38px;
   }
 
+  .actions-typing .emoji-inbox-btn {
+    width: 38px;
+    height: 38px;
+  }
+
   .message-input {
     min-height: 40px;
     padding: 9px 12px;
@@ -2075,15 +2105,6 @@ code {
     flex-direction: column;
   }
 
-  .emoji-picker {
-    right: 8px;
-    width: min(360px, calc(100vw - 16px));
-  }
-
-  .inbox[data-side="left"] .emoji-picker {
-    left: 8px;
-  }
-
   .upload-progress {
     right: 12px;
     bottom: 68px;
@@ -2120,10 +2141,13 @@ code {
 
   .zone-servers,
   .zone-users,
+  .zone-emoji,
   .zone-servers[data-side="left"],
   .zone-servers[data-side="right"],
   .zone-users[data-side="left"],
-  .zone-users[data-side="right"] {
+  .zone-users[data-side="right"],
+  .zone-emoji[data-side="left"],
+  .zone-emoji[data-side="right"] {
     border: 1px solid var(--border);
     border-radius: 18px;
     background: var(--panel);
@@ -2147,9 +2171,12 @@ code {
   }
 
   .inbox {
-    width: calc(100% - 24px);
-    max-width: 980px;
-    margin: 4px auto 12px;
+    width: calc(100% - 40px);
+    max-width: none;
+    margin-top: 4px;
+    margin-bottom: 12px;
+    margin-left: 20px;
+    margin-right: 20px;
     padding: 10px 12px;
     border: 1px solid var(--border);
     border-radius: 20px;
@@ -2169,9 +2196,12 @@ code {
   }
 
   .topic-bubble {
-    width: calc(100% - 24px);
-    max-width: 980px;
-    margin: 12px auto 0;
+    width: calc(100% - 40px);
+    max-width: none;
+    margin-top: 12px;
+    margin-bottom: 0;
+    margin-left: 20px;
+    margin-right: 20px;
     padding: 9px 12px 9px 16px;
   }
 }

@@ -92,11 +92,11 @@
               <div class="actions-typing hidden">
                 <button type="button" class="ai-btn hidden" data-action="send-en" title="Traducir al inglés y enviar" aria-label="Traducir al inglés y enviar">EN</button>
                 <button type="button" class="send-btn" data-action="send" title="Enviar (Enter)" aria-label="Enviar">➤</button>
+                <button type="button" class="icon-btn emoji-inbox-btn" data-action="emoji" title="Selector de emojis" aria-label="Selector de emojis" aria-expanded="false">😊</button>
               </div>
             </div>
           </div>
           <input id="file-input" type="file" class="hidden" multiple aria-hidden="true" tabindex="-1">
-          <div id="emoji-picker" class="emoji-picker hidden" aria-label="Selector de emojis"></div>
         </div>
         <div id="upload-progress" class="upload-progress hidden" role="status"></div>
       </section>
@@ -116,6 +116,12 @@
           <input id="users-filter" class="text-input" type="search" placeholder="Filtrar usuarios…" autocomplete="off" aria-label="Filtrar usuarios">
         </div>
         <div id="users-list" class="users-list"></div>
+      </aside>
+
+      <aside id="zone-emoji" class="zone zone-emoji zone-collapsed" data-side="right" aria-label="Selector de emojis">
+        <div id="emoji-grid" class="emoji-grid" role="listbox" aria-label="Emojis"></div>
+        <div id="emoji-cats" class="emoji-cats" role="tablist" aria-label="Categorías de emojis"></div>
+        <input id="emoji-search" class="text-input emoji-search" type="search" placeholder="Buscar emoji…" autocomplete="off" aria-label="Buscar emoji">
       </aside>
     </main>
 

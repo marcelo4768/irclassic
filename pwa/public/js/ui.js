@@ -1,9 +1,10 @@
-// IRClassic Web — interfaz reactiva: 4 zonas (chat inmutable, servidores,
-// usuarios e inbox), vista de configuración integrada, temas en vivo y móvil.
+// IRClassic Web — interfaz reactiva: zonas (chat inmutable, servidores, usuarios,
+// panel de emojis e inbox), vista de configuración integrada, temas en vivo y móvil.
 
 import {
   getState,
   updateState,
+  saveState,
   subscribe,
   THEME_PRESETS,
   aiReady,
@@ -26,7 +27,6 @@ const els = {};
 const ui = {
   mobileView: 'chat',
   userFilter: '',
-  emojiOpen: false,
   emojiCategory: 'recent',
   emojiQuery: '',
   settingsTab: 'zones',
@@ -179,6 +179,11 @@ function updateInboxMode() {
     els.uploadProgress.classList.toggle('hidden', !ui.uploadBusy);
     if (!ui.uploadBusy) els.uploadProgress.textContent = '';
   }
+  const emojiOpen = isEmojiZoneVisible();
+  document.querySelectorAll('.inbox [data-action="emoji"]').forEach((btn) => {
+    btn.classList.toggle('active', emojiOpen);
+    btn.setAttribute('aria-expanded', emojiOpen ? 'true' : 'false');
+  });
 }
 
 function handleInputChanged() {
@@ -214,9 +219,13 @@ function submitInput() {
   autoResizeInput();
   updateInboxMode();
   ui.autoScroll = true;
-  if (getState().settings.inbox.visibility === 'auto') {
+  if (
+    getState().settings.inbox.visibility === 'auto' ||
+    getState().settings.emojiZone.visibility === 'auto'
+  ) {
     updateState((state) => {
-      state.settings.inbox.open = false;
+      if (state.settings.inbox.visibility === 'auto') state.settings.inbox.open = false;
+      if (state.settings.emojiZone.visibility === 'auto') state.settings.emojiZone.open = false;
     });
   }
 }
@@ -247,9 +256,13 @@ async function translateAndSend() {
       autoResizeInput();
       ui.autoScroll = true;
       toast('Mensaje traducido al inglés y enviado.', 'success');
-      if (getState().settings.inbox.visibility === 'auto') {
+      if (
+        getState().settings.inbox.visibility === 'auto' ||
+        getState().settings.emojiZone.visibility === 'auto'
+      ) {
         updateState((state) => {
-          state.settings.inbox.open = false;
+          if (state.settings.inbox.visibility === 'auto') state.settings.inbox.open = false;
+          if (state.settings.emojiZone.visibility === 'auto') state.settings.emojiZone.open = false;
         });
       }
     }
@@ -294,8 +307,13 @@ async function handleFilesUpload(files) {
 // Emojis
 // ---------------------------------------------------------------------------
 
+function isEmojiZoneVisible() {
+  if (isMobileViewport()) return ui.mobileView === 'emoji';
+  return Boolean(getState().settings.emojiZone?.open);
+}
+
 function renderEmojiGrid() {
-  const grid = $('emoji-grid');
+  const grid = els.emojiGrid || $('emoji-grid');
   if (!grid) return;
   const recent = getState().recentEmojis || [];
   const list = searchEmojis(ui.emojiQuery, ui.emojiCategory, recent);
@@ -315,37 +333,44 @@ function renderEmojiGrid() {
     .join('');
 }
 
-function renderEmojiPicker() {
-  if (!ui.emojiOpen) {
-    els.emojiPicker.classList.add('hidden');
-    return;
-  }
-  const catsHtml = EMOJI_CATEGORIES.map(
+function renderEmojiCats() {
+  const cats = els.emojiCats || $('emoji-cats');
+  if (!cats) return;
+  cats.innerHTML = EMOJI_CATEGORIES.map(
     (cat) =>
       `<button type="button" class="emoji-cat ${cat.id === ui.emojiCategory ? 'active' : ''}" data-emoji-cat="${cat.id}" title="${esc(cat.label)}" role="tab" aria-selected="${cat.id === ui.emojiCategory ? 'true' : 'false'}"><span aria-hidden="true">${cat.icon}</span><span class="emoji-cat-label">${esc(cat.label)}</span></button>`
   ).join('');
-  els.emojiPicker.innerHTML = `<div class="emoji-picker-head">
-    <div class="emoji-cats" role="tablist">${catsHtml}</div>
-    <input id="emoji-search" class="text-input emoji-search" type="search" placeholder="Buscar emoji…" value="${esc(ui.emojiQuery)}" autocomplete="off" aria-label="Buscar emoji">
-  </div>
-  <div id="emoji-grid" class="emoji-grid" role="listbox" aria-label="Emojis"></div>`;
-  els.emojiPicker.classList.remove('hidden');
-  renderEmojiGrid();
 }
 
 function toggleEmojiPicker() {
-  ui.emojiOpen = !ui.emojiOpen;
-  if (ui.emojiOpen) {
-    renderEmojiPicker();
-  } else {
-    els.emojiPicker.classList.add('hidden');
+  if (isMobileViewport()) {
+    const open = ui.mobileView !== 'emoji';
+    ui.mobileView = open ? 'emoji' : 'chat';
+    updateState((state) => {
+      state.settings.emojiZone.open = open;
+      if (open) state.settings.inbox.open = true;
+    });
+    if (open) renderEmojiGrid();
+    return;
   }
+  let opening = false;
+  updateState((state) => {
+    const zone = state.settings.emojiZone;
+    zone.open = !zone.open;
+    opening = zone.open;
+    if (zone.open) closeSameSideZones(state, 'emojiZone');
+  });
+  if (opening) renderEmojiGrid();
 }
 
 function closeEmojiPicker() {
-  if (!ui.emojiOpen) return;
-  ui.emojiOpen = false;
-  els.emojiPicker.classList.add('hidden');
+  const state = getState();
+  const leavingMobileEmoji = isMobileViewport() && ui.mobileView === 'emoji';
+  if (!state.settings.emojiZone.open && !leavingMobileEmoji) return;
+  if (leavingMobileEmoji) ui.mobileView = 'chat';
+  updateState((st) => {
+    st.settings.emojiZone.open = false;
+  });
 }
 
 function pickEmoji(emoji) {
@@ -355,6 +380,14 @@ function pickEmoji(emoji) {
     state.recentEmojis = pushRecent(state.recentEmojis, emoji);
   }, { silent: true });
   if (ui.emojiCategory === 'recent') renderEmojiGrid();
+  if (getState().settings.emojiZone.visibility === 'auto') {
+    const toChat = isMobileViewport();
+    if (toChat) ui.mobileView = 'chat';
+    updateState((state) => {
+      state.settings.emojiZone.open = false;
+      if (toChat) state.settings.inbox.open = true;
+    });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -386,10 +419,30 @@ async function translateMessage(msgId) {
 // Zonas, móvil e intercambio de lados
 // ---------------------------------------------------------------------------
 
+const SIDE_ZONE_KEYS = ['serversZone', 'usersZone', 'emojiZone'];
+
+function closeSameSideZones(state, targetKey) {
+  const target = state.settings[targetKey];
+  if (!target || !target.open) return;
+  for (const key of SIDE_ZONE_KEYS) {
+    if (key === targetKey) continue;
+    const panel = state.settings[key];
+    if (panel && panel.open && panel.side === target.side) {
+      panel.open = false;
+    }
+  }
+}
+
 function setMobileView(view) {
-  if (!['servers', 'chat', 'users'].includes(view)) return;
+  if (!['servers', 'chat', 'users', 'emoji'].includes(view)) return;
   ui.mobileView = view;
-  if (view !== 'chat') closeEmojiPicker();
+  const emojiOpen = view === 'emoji';
+  if (getState().settings.emojiZone.open !== emojiOpen) {
+    updateState((st) => {
+      st.settings.emojiZone.open = emojiOpen;
+    });
+    return;
+  }
   render();
 }
 
@@ -405,25 +458,25 @@ function autoHideZone(zoneKey) {
 
 function toggleServers() {
   if (isMobileViewport()) {
-    ui.mobileView = ui.mobileView === 'servers' ? 'chat' : 'servers';
-    if (ui.mobileView !== 'chat') closeEmojiPicker();
-    render();
+    setMobileView(ui.mobileView === 'servers' ? 'chat' : 'servers');
     return;
   }
   updateState((state) => {
-    state.settings.serversZone.open = !state.settings.serversZone.open;
+    const zone = state.settings.serversZone;
+    zone.open = !zone.open;
+    if (zone.open) closeSameSideZones(state, 'serversZone');
   });
 }
 
 function toggleUsers() {
   if (isMobileViewport()) {
-    ui.mobileView = ui.mobileView === 'users' ? 'chat' : 'users';
-    if (ui.mobileView !== 'chat') closeEmojiPicker();
-    render();
+    setMobileView(ui.mobileView === 'users' ? 'chat' : 'users');
     return;
   }
   updateState((state) => {
-    state.settings.usersZone.open = !state.settings.usersZone.open;
+    const zone = state.settings.usersZone;
+    zone.open = !zone.open;
+    if (zone.open) closeSameSideZones(state, 'usersZone');
   });
 }
 
@@ -432,6 +485,7 @@ function toggleInbox() {
     ui.mobileView = 'chat';
     updateState((state) => {
       state.settings.inbox.open = true;
+      state.settings.emojiZone.open = false;
     });
     return;
   }
@@ -446,6 +500,9 @@ function swapSides() {
     state.settings.serversZone.side = flip(state.settings.serversZone.side);
     state.settings.usersZone.side = flip(state.settings.usersZone.side);
     state.settings.inbox.side = flip(state.settings.inbox.side);
+    if (state.settings.emojiZone) {
+      state.settings.emojiZone.side = flip(state.settings.emojiZone.side);
+    }
   });
 }
 
@@ -642,6 +699,7 @@ function renderZonesTab(state) {
     <div class="zone-settings">
       ${zoneRow('serversZone', 'Lista de servidores y canales', 'Servidores, canales, mensajes privados, indicadores de actividad y acceso rápido a Configuración.')}
       ${zoneRow('usersZone', 'Lista de usuarios', 'Usuarios del canal actual con filtro rápido y acción al pulsar para abrir un privado.')}
+      ${zoneRow('emojiZone', 'Panel de emojis', 'Selector de emojis en un panel lateral flotante con cuadrícula, categorías y buscador. En móvil se muestra en la ventana única.')}
       ${zoneRow('inbox', 'Caja de texto / Inbox', 'Muestra acciones con el input vacío y Enviar (más Traducir/Send-EN si la IA está configurada) al escribir.')}
       <div class="topic-bubble-setting card-row">
         <div class="setting-info">
@@ -1286,12 +1344,18 @@ function render() {
 
   const serversZone = state.settings.serversZone;
   const usersZone = state.settings.usersZone;
+  const emojiZone = state.settings.emojiZone;
   const inbox = state.settings.inbox;
 
   els.zoneServers.dataset.side = serversZone.side;
   els.zoneUsers.dataset.side = usersZone.side;
   els.zoneServers.classList.toggle('zone-collapsed', !serversZone.open);
   els.zoneUsers.classList.toggle('zone-collapsed', !usersZone.open);
+
+  if (els.zoneEmoji && emojiZone) {
+    els.zoneEmoji.dataset.side = emojiZone.side;
+    els.zoneEmoji.classList.toggle('zone-collapsed', !emojiZone.open);
+  }
 
   els.inbox.dataset.side = inbox.side;
   const inboxVisible = !settingsOpen && inbox.open;
@@ -1326,18 +1390,11 @@ function render() {
   if (ref !== ui.lastBufferRef) {
     ui.lastBufferRef = ref;
     ui.autoScroll = true;
-    if (ui.emojiOpen) closeEmojiPicker();
     els.messageInput.value = settingsOpen ? '' : app.getDraft();
     autoResizeInput();
   }
 
   updateInboxMode();
-
-  if (ui.emojiOpen && !settingsOpen && inboxVisible) {
-    els.emojiPicker.classList.remove('hidden');
-  } else {
-    els.emojiPicker.classList.add('hidden');
-  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1405,6 +1462,9 @@ function handleSettingsEvent(event) {
       if (!zone) return;
       zone.visibility = target.value === 'auto' ? 'auto' : 'always';
       zone.open = zone.visibility === 'always';
+      if (zone.open && !isMobileViewport() && SIDE_ZONE_KEYS.includes(zoneKey)) {
+        closeSameSideZones(state, zoneKey);
+      }
     });
     return;
   }
@@ -1569,7 +1629,12 @@ function handleAction(element, event) {
       const side = element.dataset.side === 'right' ? 'right' : 'left';
       updateState((state) => {
         const zone = state.settings[zoneKey];
-        if (zone) zone.side = side;
+        if (zone) {
+          zone.side = side;
+          if (zone.open && !isMobileViewport() && SIDE_ZONE_KEYS.includes(zoneKey)) {
+            closeSameSideZones(state, zoneKey);
+          }
+        }
       });
       break;
     }
@@ -1589,14 +1654,6 @@ function handleClick(event) {
   const target = event.target;
   if (!(target instanceof Element)) return;
 
-  if (
-    ui.emojiOpen &&
-    !target.closest('#emoji-picker') &&
-    !target.closest('[data-action="emoji"]')
-  ) {
-    closeEmojiPicker();
-  }
-
   const emojiButton = target.closest('[data-emoji]');
   if (emojiButton) {
     pickEmoji(emojiButton.dataset.emoji);
@@ -1607,7 +1664,9 @@ function handleClick(event) {
   if (emojiCategory) {
     ui.emojiCategory = emojiCategory.dataset.emojiCat;
     ui.emojiQuery = '';
-    renderEmojiPicker();
+    if (els.emojiSearch) els.emojiSearch.value = '';
+    renderEmojiCats();
+    renderEmojiGrid();
     return;
   }
 
@@ -1629,6 +1688,7 @@ function handleClick(event) {
     ui.mobileView = 'chat';
     app.openBuffer(id, '@server');
     autoHideZone('serversZone');
+    autoHideZone('emojiZone');
     return;
   }
 
@@ -1660,6 +1720,7 @@ function handleClick(event) {
       ui.mobileView = 'chat';
       app.openBuffer(serverId, bufferKey);
       autoHideZone('serversZone');
+      autoHideZone('emojiZone');
     }
     return;
   }
@@ -1679,6 +1740,7 @@ function handleClick(event) {
       ui.mobileView = 'chat';
       app.openQueryWithUser(nick);
       autoHideZone('usersZone');
+      autoHideZone('emojiZone');
     }
     return;
   }
@@ -1719,7 +1781,10 @@ function cacheElements() {
   els.uploadBtn = els.inboxActions.querySelector('[data-action="upload"]');
   els.fileInput = $('file-input');
   els.uploadProgress = $('upload-progress');
-  els.emojiPicker = $('emoji-picker');
+  els.zoneEmoji = $('zone-emoji');
+  els.emojiGrid = $('emoji-grid');
+  els.emojiCats = $('emoji-cats');
+  els.emojiSearch = $('emoji-search');
   els.toastContainer = $('toast-container');
 }
 
@@ -1727,7 +1792,7 @@ function bindEvents() {
   document.addEventListener('click', handleClick);
 
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && ui.emojiOpen) {
+    if (event.key === 'Escape' && (isEmojiZoneVisible() || getState().settings.emojiZone.open)) {
       closeEmojiPicker();
     }
   });
@@ -1773,13 +1838,12 @@ function bindEvents() {
   els.settingsPanel.addEventListener('input', handleSettingsEvent);
   els.settingsPanel.addEventListener('change', handleSettingsEvent);
 
-  els.emojiPicker.addEventListener('input', (event) => {
-    const target = event.target;
-    if (target instanceof HTMLInputElement && target.id === 'emoji-search') {
-      ui.emojiQuery = target.value;
+  if (els.emojiSearch) {
+    els.emojiSearch.addEventListener('input', () => {
+      ui.emojiQuery = els.emojiSearch.value;
       renderEmojiGrid();
-    }
-  });
+    });
+  }
 
   subscribe((state, meta) => {
     if (meta?.silent) return;
@@ -1790,8 +1854,12 @@ function bindEvents() {
 export function initUI(appInstance) {
   app = appInstance;
   cacheElements();
+  renderEmojiCats();
+  renderEmojiGrid();
   bindEvents();
   ui.initialized = true;
+  getState();
+  saveState();
   render();
   return {
     render,
