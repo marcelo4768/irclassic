@@ -981,7 +981,7 @@ textarea::-webkit-scrollbar {
 
 .inbox-inner {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   gap: 8px;
 }
 
