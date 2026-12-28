@@ -8,6 +8,7 @@
   --text: #ece8e1;
   --mention: #e6c15c;
   --accent-contrast: #141217;
+  --base-font-size: 17px;
   --emoji-size: 50px;
   --side-panel-width: calc(var(--emoji-size) * 4 + 42px);
 
@@ -26,11 +27,16 @@
   --warn: #e0b04f;
 
   --font: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+  --active-font: var(--font);
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 * {
   box-sizing: border-box;
+}
+
+html {
+  font-size: var(--base-font-size);
 }
 
 html,
@@ -42,8 +48,8 @@ body {
 body {
   background: var(--bg);
   color: var(--text);
-  font-family: var(--font);
-  font-size: 15px;
+  font-family: var(--active-font);
+  font-size: 1rem;
   line-height: 1.45;
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
@@ -1532,7 +1538,8 @@ input[type="range"] {
   cursor: pointer;
 }
 
-[data-emoji-size-value] {
+[data-emoji-size-value],
+[data-font-size-value] {
   min-width: 48px;
   text-align: right;
   color: var(--accent);

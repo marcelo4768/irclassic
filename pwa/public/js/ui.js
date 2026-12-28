@@ -7,6 +7,7 @@ import {
   saveState,
   subscribe,
   THEME_PRESETS,
+  FONT_PRESETS,
   aiReady,
   blankServer
 } from './state.js';
@@ -127,6 +128,9 @@ export function applyTheme(state = getState()) {
   }
   const accent = colors.accent || '#a68c44';
   root.style.setProperty('--accent-contrast', hexLuminance(accent) > 0.5 ? '#141217' : '#ffffff');
+  const fontPreset = FONT_PRESETS[state.theme?.fontFamily] || FONT_PRESETS.system;
+  root.style.setProperty('--active-font', fontPreset.stack);
+  root.style.setProperty('--base-font-size', (state.theme.fontSize || 17) + 'px');
   root.style.setProperty('--emoji-size', (state.settings.emojiSize || 50) + 'px');
   root.style.colorScheme = hexLuminance(colors.background || '#151417') > 0.55 ? 'light' : 'dark';
   const meta = document.querySelector('meta[name="theme-color"]');
@@ -813,6 +817,22 @@ function renderThemesTab(state) {
     )
     .join('');
 
+  // Panel de tipografía
+  const typographyHtml = `<div class="typography-panel card-panel">
+    <div class="card-panel-head"><strong>Tipografía</strong><span>Fuente y tamaño</span></div>
+    <div class="font-select">
+      <label for="font-family">Fuente</label>
+      <select data-theme-font="family">
+        ${Object.entries(FONT_PRESETS)
+          .map(([key, preset]) => `<option value="${key}" ${key === state.theme.fontFamily ? 'selected' : ''}>${preset.label}</option>`)
+          .join('')}
+      </select>
+      <input type="range" min="13" max="22" step="1" data-theme-font="size" value="${state.theme.fontSize || 17}" aria-label="Tamaño de fuente en píxeles">
+      <code data-font-size-value>${state.theme.fontSize || 17} px</code>
+      <button type="button" class="btn btn-small" data-action="reset-font">Restablecer 17 px</button>
+    </div>
+  </div>`;
+
   const fields = [
     ['background', 'Fondo'],
     ['bubble', 'Burbuja'],
@@ -837,6 +857,7 @@ function renderThemesTab(state) {
       <h3>Temas</h3>
       <p>Preconfiguraciones de color. Elige una y edítala en vivo: los cambios se aplican al instante.</p>
     </div>
+    ${typographyHtml}
     <div class="theme-presets">${presetsHtml}</div>
     <div class="theme-colors card-panel">
       <div class="card-panel-head"><strong>Edición en vivo</strong><span>Tema base: ${esc(activePreset)}</span></div>
@@ -1490,6 +1511,41 @@ function handleSettingsEvent(event) {
     return;
   }
 
+  if (target.dataset.themeFont) {
+    if (target.dataset.themeFont === 'family') {
+      if (type !== 'change') return;
+      const family = target.value;
+      updateState((state) => {
+        state.theme.fontFamily = family;
+      }, { silent: true });
+      applyTheme(getState());
+      return;
+    }
+    if (target.dataset.themeFont === 'size') {
+      if (type !== 'input' && type !== 'change') return;
+      const size = Math.min(22, Math.max(13, Math.round(Number(target.value) || 17)));
+      updateState((state) => {
+        state.theme.fontSize = size;
+      }, { silent: true });
+      applyTheme(getState());
+      const valueEl = document.querySelector('[data-font-size-value]');
+      if (valueEl) valueEl.textContent = `${size} px`;
+      return;
+    }
+    if (target.dataset.themeFont === 'reset' && target.textContent.includes('Restablecer')) {
+      updateState((state) => {
+        state.theme.fontFamily = 'system';
+        state.theme.fontSize = 17;
+      }, { silent: true });
+      applyTheme(getState());
+      const sizeEl = document.querySelector('[data-theme-font="size"]');
+      if (sizeEl) sizeEl.value = '17';
+      const valueEl = document.querySelector('[data-font-size-value]');
+      if (valueEl) valueEl.textContent = '17 px';
+      return;
+    }
+  }
+
   if (target.dataset.zoneProp === 'visibility') {
     if (type !== 'change') return;
     const zoneKey = target.dataset.zone;
@@ -1690,6 +1746,17 @@ function handleAction(element, event) {
       updateState((state) => {
         state.settings.emojiSize = 50;
       });
+      break;
+    case 'reset-font':
+      updateState((state) => {
+        state.theme.fontFamily = 'system';
+        state.theme.fontSize = 17;
+      });
+      applyTheme(getState());
+      const sizeEl = document.querySelector('[data-theme-font="size"]');
+      if (sizeEl) sizeEl.value = '17';
+      const valueEl = document.querySelector('[data-font-size-value]');
+      if (valueEl) valueEl.textContent = '17 px';
       break;
     case 'test-notification':
       testNotification();

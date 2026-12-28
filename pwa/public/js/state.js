@@ -49,6 +49,25 @@ export const THEME_PRESETS = {
 
 export const DEFAULT_THEME_NAME = 'IRClassic Dark';
 
+export const FONT_PRESETS = {
+  system: {
+    label: 'Sistema (Sans-serif)',
+    stack: 'ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif'
+  },
+  mono: {
+    label: 'Monoespaciada (Terminal)',
+    stack: 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace'
+  },
+  rounded: {
+    label: 'Moderna (Redondeada)',
+    stack: '"Nunito", "Quicksand", "Segoe UI", system-ui, sans-serif'
+  },
+  serif: {
+    label: 'Clásica (Serif)',
+    stack: 'ui-serif, Georgia, Cambria, "Times New Roman", Times, serif'
+  }
+};
+
 // Servidores preconfigurados por defecto con WebSocket directo: Libera y Mango.
 export const DEFAULT_SERVERS = [
   {
@@ -128,7 +147,9 @@ export function createDefaultState() {
     },
     theme: {
       preset: DEFAULT_THEME_NAME,
-      colors: { ...THEME_PRESETS[DEFAULT_THEME_NAME] }
+      colors: { ...THEME_PRESETS[DEFAULT_THEME_NAME] },
+      fontFamily: 'system',
+      fontSize: 17
     },
     ai: {
       url: '',
@@ -268,6 +289,12 @@ export function normalizeState(raw) {
     : DEFAULT_THEME_NAME;
   const presetColors = THEME_PRESETS[presetName];
   const rawColors = isObject(theme.colors) ? theme.colors : {};
+  const fontFamily = typeof theme.fontFamily === 'string' && FONT_PRESETS[theme.fontFamily]
+    ? theme.fontFamily
+    : 'system';
+  const rawFontSize = theme.fontSize === undefined || theme.fontSize === null || theme.fontSize === ''
+    ? 17
+    : Number(theme.fontSize);
   state.theme = {
     preset: presetName,
     colors: {
@@ -277,7 +304,11 @@ export function normalizeState(raw) {
       accent: cleanHex(rawColors.accent, presetColors.accent),
       text: cleanHex(rawColors.text, presetColors.text),
       mention: cleanHex(rawColors.mention, presetColors.mention)
-    }
+    },
+    fontFamily,
+    fontSize: Number.isFinite(rawFontSize)
+      ? Math.min(22, Math.max(13, Math.round(rawFontSize)))
+      : 17
   };
 
   const ai = isObject(raw.ai) ? raw.ai : {};
