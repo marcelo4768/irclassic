@@ -998,7 +998,7 @@ textarea::-webkit-scrollbar {
   padding: 10px 14px;
   border-radius: 18px;
   border: 1px solid var(--border);
-  background: var(--bubble);
+  background: var(--bg);
   color: var(--text);
   line-height: 1.4;
   outline: none;
@@ -1288,6 +1288,12 @@ textarea::-webkit-scrollbar {
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
+.panel-search-wrap input,
+.emoji-search,
+.settings-search-wrap input {
+  background: var(--bg);
+}
+
 .users-list {
   flex: 1;
   min-height: 0;
@@ -1324,9 +1330,20 @@ textarea::-webkit-scrollbar {
 
 .users-count-bubble {
   padding: 0 10px;
-  justify-content: space-between;
+  justify-content: flex-start;
+  gap: 6px;
   font-size: 0.84rem;
   min-width: 0;
+}
+
+.users-count-bubble .count-pill {
+  background: transparent;
+  border: none;
+  padding: 0;
+  border-radius: 0;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--muted);
 }
 
 .users-action-bubble {
