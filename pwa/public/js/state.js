@@ -115,16 +115,14 @@ export function createDefaultState() {
   return {
     version: 1,
     servers,
-    activeServerId: 'mango',
-    activeBuffers: {
-      libera: '@server',
-      mango: '@server'
-    },
+    activeServerId: '',
+    activeBuffers: {},
     settings: {
       serversZone: { visibility: 'always', side: 'left', open: true },
       usersZone: { visibility: 'always', side: 'right', open: true },
       inbox: { visibility: 'always', side: 'right', open: true },
-      timestamps: true
+      timestamps: true,
+      topicBubble: true
     },
     theme: {
       preset: DEFAULT_THEME_NAME,
@@ -246,6 +244,9 @@ export function normalizeState(raw) {
   state.settings.timestamps = settings.timestamps === undefined
     ? true
     : Boolean(settings.timestamps);
+  state.settings.topicBubble = settings.topicBubble === undefined
+    ? true
+    : Boolean(settings.topicBubble);
 
   // Compatibilidad con posibles claves planas antiguas.
   if (typeof settings.serversSide === 'string') state.settings.serversZone.side = settings.serversSide === 'right' ? 'right' : 'left';
@@ -298,18 +299,10 @@ export function normalizeState(raw) {
     ? raw.ignored.filter((n) => typeof n === 'string')
     : [];
 
-  // Asegurar un servidor activo válido y un buffer activo por servidor.
+  // No autoseleccionar servidor ni buffer: el lienzo central inicia vacío hasta
+  // que el usuario elija un elemento de la lista o abra Configuración.
   if (state.activeServerId && !state.servers.some((s) => s.id === state.activeServerId)) {
-    state.activeServerId = state.servers[0]?.id || '';
-  }
-  if (!state.activeServerId && state.servers.length) {
-    state.activeServerId = state.servers[0].id;
-  }
-  for (const server of state.servers) {
-    if (!state.activeBuffers[server.id]) state.activeBuffers[server.id] = '@server';
-  }
-  if (state.activeServerId && !state.activeBuffers[state.activeServerId]) {
-    state.activeBuffers[state.activeServerId] = '@server';
+    state.activeServerId = '';
   }
 
   return state;

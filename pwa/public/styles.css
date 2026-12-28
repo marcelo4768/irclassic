@@ -124,6 +124,7 @@ a:hover {
   min-height: 0;
   min-width: 0;
   overflow: hidden;
+  background: var(--bg);
 }
 
 .zone {
@@ -641,6 +642,66 @@ a:hover {
 .connection-pill[data-status="error"] {
   color: var(--danger);
   border-color: color-mix(in srgb, var(--danger) 45%, var(--border));
+}
+
+.topic-bubble {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  margin: 8px 10px 0;
+  padding: 8px 10px 8px 14px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+}
+
+.topic-bubble.expanded {
+  align-items: flex-start;
+}
+
+.topic-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+.topic-bubble.expanded .topic-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-overflow: clip;
+  overflow: hidden auto;
+  max-height: 40vh;
+  padding: 4px 0;
+}
+
+.topic-toggle-btn {
+  flex: 0 0 auto;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.95rem;
+  line-height: 1;
+  transition: background 0.15s, color 0.15s;
+}
+
+.topic-toggle-btn:hover {
+  background: var(--hover);
+  color: var(--accent);
 }
 
 .chat-body {
@@ -2033,6 +2094,85 @@ code {
     bottom: 10px;
     left: 10px;
     max-width: none;
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Escritorio: lienzo limpio y burbujas flotantes                              */
+/* -------------------------------------------------------------------------- */
+
+@media (min-width: 821px) {
+  .app,
+  .layout,
+  .zone-chat,
+  .messages {
+    background: var(--bg);
+  }
+
+  .layout {
+    padding: 12px;
+    gap: 12px;
+  }
+
+  .chat-header {
+    display: none;
+  }
+
+  .zone-servers,
+  .zone-users,
+  .zone-servers[data-side="left"],
+  .zone-servers[data-side="right"],
+  .zone-users[data-side="left"],
+  .zone-users[data-side="right"] {
+    border: 1px solid var(--border);
+    border-radius: 18px;
+    background: var(--panel);
+    overflow: hidden;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+  }
+
+  .zone-servers .zone-header,
+  .zone-users .zone-header {
+    border-bottom: 0;
+    background: transparent;
+    border-radius: 18px 18px 0 0;
+  }
+
+  .zone-servers .zone-footer,
+  .zone-users .zone-footer {
+    border-top: 0;
+    background: transparent;
+    border-radius: 0 0 18px 18px;
+    padding: 10px 12px 12px;
+  }
+
+  .inbox {
+    width: calc(100% - 24px);
+    max-width: 980px;
+    margin: 4px auto 12px;
+    padding: 10px 12px;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    background: var(--panel);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+  }
+
+  .inbox-restore-wrap {
+    width: fit-content;
+    max-width: calc(100% - 24px);
+    margin: 4px auto 12px;
+    padding: 6px 14px;
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    background: var(--panel);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.18);
+  }
+
+  .topic-bubble {
+    width: calc(100% - 24px);
+    max-width: 980px;
+    margin: 12px auto 0;
+    padding: 9px 12px 9px 16px;
   }
 }
 

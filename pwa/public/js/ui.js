@@ -38,6 +38,8 @@ const ui = {
   autoScroll: true,
   uploadBusy: false,
   translatingInput: false,
+  topicExpanded: false,
+  topicBufferKey: '',
   initialized: false
 };
 
@@ -455,34 +457,35 @@ function openSettings(tab = 'zones', serverDraft) {
   const state = getState();
   if (typeof tab === 'string' && tab) ui.settingsTab = tab;
   if (serverDraft !== undefined) ui.serverDraft = serverDraft;
-  const activeId = state.activeServerId || state.servers[0]?.id || '';
-  const currentKey = state.activeBuffers[activeId] || '@server';
+  const activeId = state.activeServerId || '';
+  const currentKey = activeId ? state.activeBuffers[activeId] || '' : '';
   if (currentKey !== '__settings__') {
     ui.returnBuffer = { serverId: activeId, key: currentKey };
   }
   ui.mobileView = 'chat';
   ui.resetSettingsScroll = true;
   ui.settingsTab = ui.settingsTab || 'zones';
-  app.openBuffer(activeId, '__settings__');
+  const targetId = activeId || state.servers[0]?.id || '';
+  app.openBuffer(targetId, '__settings__');
 }
 
 function closeSettings() {
-  const state = getState();
-  let serverId = ui.returnBuffer?.serverId ?? state.activeServerId ?? state.servers[0]?.id ?? '';
-  let key = ui.returnBuffer?.key || '@server';
+  const returnTo = ui.returnBuffer;
   ui.returnBuffer = null;
-  if (!state.servers.some((server) => server.id === serverId)) {
-    serverId = state.servers[0]?.id || '';
-  }
-  if (!serverId) {
-    updateState((st) => {
-      st.activeServerId = '';
-      st.activeBuffers[''] = '@server';
-    });
+  if (
+    returnTo &&
+    returnTo.serverId &&
+    returnTo.key &&
+    returnTo.key !== '__settings__' &&
+    app.openBuffer(returnTo.serverId, returnTo.key)
+  ) {
     return;
   }
-  if (key === '__settings__') key = '@server';
-  app.openBuffer(serverId, key);
+  updateState((st) => {
+    st.activeServerId = '';
+    if (!st.activeBuffers) st.activeBuffers = {};
+    delete st.activeBuffers[''];
+  });
 }
 
 function applyThemePreset(name) {
@@ -640,6 +643,15 @@ function renderZonesTab(state) {
       ${zoneRow('serversZone', 'Lista de servidores y canales', 'Servidores, canales, mensajes privados, indicadores de actividad y acceso rápido a Configuración.')}
       ${zoneRow('usersZone', 'Lista de usuarios', 'Usuarios del canal actual con filtro rápido y acción al pulsar para abrir un privado.')}
       ${zoneRow('inbox', 'Caja de texto / Inbox', 'Muestra acciones con el input vacío y Enviar (más Traducir/Send-EN si la IA está configurada) al escribir.')}
+      <div class="topic-bubble-setting card-row">
+        <div class="setting-info">
+          <strong>Burbuja de Topic de sala</strong>
+          <span>Muestra el tema del canal en una burbuja flotante en la parte superior del chat (solo dentro de salas con topic), con botón para desplegarlo o contraerlo.</span>
+        </div>
+        <div class="setting-controls">
+          <label class="checkbox-label"><input type="checkbox" data-setting="topicBubble" ${settings.topicBubble !== false ? 'checked' : ''}> Mostrar burbuja de Topic</label>
+        </div>
+      </div>
     </div>
     <div class="settings-inline-actions">
       <button type="button" class="btn" data-action="swap-sides">⇄ Intercambiar lados</button>
@@ -1144,11 +1156,7 @@ function renderMessages(view, state) {
   }
 
   if (!buffer) {
-    container.innerHTML = `<div class="chat-empty welcome-state">
-      <strong>IRClassic Web</strong>
-      <span>Selecciona un servidor y un canal, o abre Configuración para agregar un servidor.</span>
-      <button type="button" class="btn btn-primary" data-action="open-settings" data-tab="servers">Configurar servidores</button>
-    </div>`;
+    container.innerHTML = '';
     return;
   }
 
@@ -1234,6 +1242,39 @@ function renderMessages(view, state) {
   }
 }
 
+function renderTopicBubble(view, state, settingsOpen) {
+  const bubble = els.topicBubble;
+  if (!bubble) return;
+
+  const buffer = view.activeBuffer;
+  const isChannel = Boolean(buffer && buffer.kind === 'channel');
+  const topic = isChannel ? String(buffer.topic || '').trim() : '';
+  const enabled = state.settings.topicBubble !== false;
+  const visible = Boolean(!settingsOpen && isChannel && topic && enabled);
+
+  const bubbleKey = visible ? `${view.activeServerId}|${buffer.key}` : '';
+  if (bubbleKey !== ui.topicBufferKey) {
+    ui.topicBufferKey = bubbleKey;
+    ui.topicExpanded = false;
+  }
+
+  bubble.classList.toggle('hidden', !visible);
+  bubble.classList.toggle('expanded', visible && ui.topicExpanded);
+  if (!visible) return;
+
+  if (els.topicText) {
+    if (els.topicText.textContent !== topic) els.topicText.textContent = topic;
+    els.topicText.title = ui.topicExpanded ? '' : topic;
+  }
+  if (els.topicToggleBtn) {
+    const label = ui.topicExpanded ? 'Contraer topic' : 'Desplegar topic completo';
+    els.topicToggleBtn.textContent = ui.topicExpanded ? '▴' : '▾';
+    els.topicToggleBtn.setAttribute('aria-expanded', ui.topicExpanded ? 'true' : 'false');
+    els.topicToggleBtn.title = label;
+    els.topicToggleBtn.setAttribute('aria-label', label);
+  }
+}
+
 function render() {
   if (!ui.initialized) return;
   const state = getState();
@@ -1264,6 +1305,7 @@ function render() {
   });
 
   renderChatHeader(view, state, settingsOpen);
+  renderTopicBubble(view, state, settingsOpen);
   renderServerList(view);
   renderUsers(view);
 
@@ -1375,6 +1417,14 @@ function handleSettingsEvent(event) {
     return;
   }
 
+  if (target.dataset.setting === 'topicBubble') {
+    if (type !== 'change') return;
+    updateState((state) => {
+      state.settings.topicBubble = target.checked;
+    });
+    return;
+  }
+
   if (target.dataset.setting === 'notifications') {
     if (type !== 'change') return;
     handleNotificationToggle(target.checked);
@@ -1438,6 +1488,10 @@ function handleAction(element, event) {
       break;
     case 'toggle-inbox':
       toggleInbox();
+      break;
+    case 'toggle-topic':
+      ui.topicExpanded = !ui.topicExpanded;
+      render();
       break;
     case 'swap-sides':
       swapSides();
@@ -1648,6 +1702,9 @@ function cacheElements() {
   els.chatTitle = $('chat-title');
   els.chatSubtitle = $('chat-subtitle');
   els.connectionPill = $('connection-pill');
+  els.topicBubble = $('topic-bubble');
+  els.topicText = $('topic-text');
+  els.topicToggleBtn = $('topic-toggle-btn');
   els.messages = $('messages');
   els.settingsPanel = $('settings-panel');
   els.chatBody = $('chat-body');

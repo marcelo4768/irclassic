@@ -1,6 +1,6 @@
 /* IRClassic Web — Service Worker con caché offline */
 
-const CACHE_NAME = 'irclassic-web-v1';
+const CACHE_NAME = 'irclassic-web-v2';
 const APP_SHELL = [
   './',
   './index.html',

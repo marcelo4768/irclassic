@@ -217,7 +217,7 @@ function handleJoin(rt, payload) {
     const state = getState();
     if (
       state.activeServerId === rt.id &&
-      (state.activeBuffers[rt.id] || '@server') === '@server' &&
+      state.activeBuffers[rt.id] === '@server' &&
       !rt.autoOpened
     ) {
       rt.autoOpened = true;
@@ -590,16 +590,9 @@ function reconcileRuntimes() {
       }
     }
 
-    const firstId = state.servers[0]?.id || '';
     if (state.activeServerId && !state.servers.some((server) => server.id === state.activeServerId)) {
       updateState((st) => {
-        st.activeServerId = firstId;
-        if (firstId) st.activeBuffers[firstId] = st.activeBuffers[firstId] || '@server';
-      });
-    } else if (!state.activeServerId && firstId) {
-      updateState((st) => {
-        st.activeServerId = firstId;
-        st.activeBuffers[firstId] = st.activeBuffers[firstId] || '@server';
+        st.activeServerId = '';
       });
     }
   } finally {
@@ -613,11 +606,11 @@ function reconcileRuntimes() {
 
 function getRuntimeForActive() {
   const state = getState();
-  const serverId = state.activeServerId || state.servers[0]?.id || '';
-  const rt = runtimes.get(serverId);
-  const key = state.activeBuffers[serverId] || '@server';
+  const serverId = state.activeServerId || '';
+  const rt = serverId ? runtimes.get(serverId) : undefined;
+  const key = serverId ? state.activeBuffers[serverId] || '' : '';
   let buffer = null;
-  if (rt && key !== '__settings__') {
+  if (rt && key && key !== '__settings__') {
     if (key === '@server') {
       ensureServerBuffer(rt);
     }
@@ -637,10 +630,10 @@ function openBuffer(serverId, key) {
       if (!st.activeBuffers) st.activeBuffers = {};
       st.activeBuffers[id] = '__settings__';
     });
-    return;
+    return true;
   }
 
-  if (!id) return;
+  if (!id) return false;
   let rt = runtimes.get(id);
   if (!rt) {
     const server = state.servers.find((item) => item.id === id);
@@ -663,7 +656,7 @@ function openBuffer(serverId, key) {
       }
     }
   }
-  if (!buffer) return;
+  if (!buffer) return false;
 
   buffer.unread = 0;
   buffer.mention = 0;
@@ -672,6 +665,7 @@ function openBuffer(serverId, key) {
     if (!st.activeBuffers) st.activeBuffers = {};
     st.activeBuffers[id] = bufferKey;
   });
+  return true;
 }
 
 function getDraft() {
@@ -1067,14 +1061,14 @@ function getView() {
     };
   });
 
-  const activeServerId = state.activeServerId || state.servers[0]?.id || '';
+  const activeServerId = state.activeServerId || '';
   const activeServer = summaries.find((item) => item.id === activeServerId) || null;
   const activeServerConfig = state.servers.find((item) => item.id === activeServerId) || null;
-  const activeBufferKey = state.activeBuffers[activeServerId] || '@server';
-  const rt = runtimes.get(activeServerId);
+  const activeBufferKey = state.activeBuffers[activeServerId] || '';
+  const rt = activeServerId ? runtimes.get(activeServerId) : null;
 
   let activeBuffer = null;
-  if (rt && activeBufferKey !== '__settings__') {
+  if (rt && activeBufferKey && activeBufferKey !== '__settings__') {
     let buffer = rt.buffers.get(activeBufferKey);
     if (!buffer && activeBufferKey === '@server') buffer = ensureServerBuffer(rt);
     if (buffer) {
