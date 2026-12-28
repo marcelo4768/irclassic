@@ -1216,6 +1216,7 @@ pub fn view<'a>(
                 input_font_size,
                 line_skin,
                 theme,
+                !config.sidebar.hidden,
             )
         });
 
@@ -1527,6 +1528,7 @@ fn build_external_send_area<'a>(
     input_font_size: f32,
     line_skin: bool,
     _theme: &'a Theme,
+    sidebar_visible: bool,
 ) -> Element<'a, Message> {
     let yellow = iced::Color::from_rgb8(0xa6, 0x8c, 0x44);
 
@@ -1930,6 +1932,11 @@ fn build_external_send_area<'a>(
             let b2 = if state.btn2_alt {
                 gear_tri_btn(Some(Message::ToggleBtn2Alt))
             } else {
+                let b2_msg = if sidebar_visible {
+                    Message::ToggleSidebar
+                } else {
+                    Message::TogglePanelBuffers
+                };
                 tri_btn(
                     text("#")
                         .size(input_font_size + 3.0)
@@ -1937,7 +1944,7 @@ fn build_external_send_area<'a>(
                         .font(font::PRIMARY.clone())
                         .style(theme::text::secondary)
                         .into(),
-                    Message::TogglePanelBuffers,
+                    b2_msg,
                     Some(Message::ToggleBtn2Alt),
                 )
             };
@@ -1995,6 +2002,11 @@ fn build_external_send_area<'a>(
             let b2 = if state.btn2_alt {
                 gear_tri_btn(Some(Message::ToggleBtn2Alt))
             } else {
+                let b2_msg = if sidebar_visible {
+                    Message::ToggleSidebar
+                } else {
+                    Message::TogglePanelBuffers
+                };
                 tri_btn(
                     text("#")
                         .size(input_font_size + 3.0)
@@ -2002,7 +2014,7 @@ fn build_external_send_area<'a>(
                         .font(font::PRIMARY.clone())
                         .style(theme::text::secondary)
                         .into(),
-                    Message::TogglePanelBuffers,
+                    b2_msg,
                     Some(Message::ToggleBtn2Alt),
                 )
             };

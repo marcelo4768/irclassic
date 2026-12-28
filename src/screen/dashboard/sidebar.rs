@@ -812,7 +812,7 @@ impl Sidebar {
             Message::ToggleSystemNotifications
         };
         let btn1_active = if self.footer_btn1_alt {
-            bubble_style_on
+            !bubble_style_on
         } else {
             notif_on
         };
