@@ -81,15 +81,26 @@ a:hover {
   background: var(--accent-soft);
 }
 
-* {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
+/* Scrollbars hidden in all elements and browsers */
+html,
+body,
+*,
+*.messages,
+*.server-list-wrap,
+*.users-list,
+*.emoji-grid,
+*.settings-panel,
+*.message-input,
+*.topic-text,
+*.inbox-recents-strip {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
 }
 
-*::-webkit-scrollbar {
-  width: 0;
-  height: 0;
-  display: none;
+::-webkit-scrollbar {
+  width: 0 !important;
+  height: 0 !important;
+  display: none !important;
 }
 
 :focus-visible {
@@ -1037,6 +1048,8 @@ a:hover {
 
 .inbox.recents-active {
   /* When inboxRecents is active, split layout */
+.inbox-recents-active .inbox-split > textarea {
+  width: 50%;
 }
 
 .inbox-inner {
@@ -1044,11 +1057,87 @@ a:hover {
   align-items: flex-end;
   gap: 8px;
   width: 100%;
+  flex-wrap: wrap;
   transition: width 0.2s;
 }
 
 .inbox[data-side="left"] .inbox-inner {
   flex-direction: row-reverse;
+}
+
+/* Inbox split container */
+.inbox-split {
+  display: flex;
+  flex: 1;
+  gap: 0;
+  width: 100%;
+}
+
+.inbox-split > textarea {
+  flex: 1;
+  min-width: 0;
+  resize: none;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 18px;
+  border: 1px solid var(--border);
+  background: var(--bubble);
+  color: var(--text);
+  line-height: 1.4;
+  outline: none;
+  transition: flex-basis 0.2s;
+}
+
+.inbox-split > .inbox-divider {
+  flex: 0 0 1.5px;
+  height: 22px;
+  background: var(--border);
+  margin: auto;
+}
+
+.inbox-split > .inbox-recents-strip {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 8px;
+  gap: 4px;
+}
+
+.inbox-split > .inbox-recents-strip .recents-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border-radius: 12px;
+  font-size: 0.72rem;
+  white-space nowrap;
+  transition: background 0.15s;
+  cursor: pointer;
+}
+
+.inbox-split > .inbox-recents-strip .recents-pill:hover {
+  background: var(--hover);
+}
+
+.inbox-split > .inbox-recents-strip .recents-pill .recents-nick {
+  color: var(--text);
+  font-weight: 700;
+  margin-right: 4px;
+}
+
+.inbox-split > .inbox-recents-strip .recents-pill .recents-channel {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+
+.inbox-split > .inbox-recents-strip .recents-pill.mention .recents-channel {
+  color: var(--mention);
+}
+
+.inbox-split > .inbox-recents-strip .recents-pill.unread .recents-channel {
+  color: var(--accent);
 }
 
 /* Recents sidebar when inboxRecents is active */
@@ -1069,7 +1158,7 @@ a:hover {
   display: block;
 }
 
-.inbox.recents-active .message-input {
+.inbox.recents-active .inbox-split > textarea {
   width: 50%;
 }
 

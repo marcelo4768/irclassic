@@ -47,6 +47,8 @@ const ui = {
 const $ = (id) => document.getElementById(id);
 
 els.inboxRecentsEl = document.querySelector('.inbox-recents');
+els.inboxDividerspan = document.getElementById('inbox-divider');
+els.inboxRecentsStripEl = document.getElementById('inbox-recents-strip');
 
 const ESCAPE_MAP = {
   '&': '&amp;',
@@ -118,8 +120,8 @@ function nickColor(nick, isLightBg) {
   if (!nick) return '#ece8e1';
   const hash = nick.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
   const h = (hash % 360) / 360;
-  const s = 0.7;
-  const l = isLightBg ? 0.35 : 0.65;
+  const s = 0.72;
+  const l = isLightBg ? 0.34 : 0.68;
   return `hsl(${Math.round(h * 360)}, ${Math.round(s * 100)}%, ${Math.round(l * 100)}%)`;
 }
 
@@ -212,49 +214,116 @@ function updateInboxMode() {
 
 function toggleInboxRecents(isEmpty) {
   const inboxRecents = getState().settings.inboxRecents;
-  const inbox = els.inbox;
   const messageInput = els.messageInput;
-  const inboxRecentsEl = els.inboxRecentsEl || document.querySelector('.inbox-recents');
-  if (!inboxRecentsEl) return;
+  const inboxDivider = els.inboxDividerspan || document.getElementById('inbox-divider');
+  const inboxRecentsStrip = els.inboxRecentsStripEl || document.getElementById('inbox-recents-strip');
+  if (!inboxDivider || !inboxRecentsStrip) return;
   
-  if (isEmpty && inboxRecents) {
+  const empty = isEmpty || messageInput.value.trim().length === 0;
+  
+  if (inboxRecents && empty) {
+    // Show the split layout
     inbox.classList.add('recents-active');
-    messageInput.style.width = '50%';
-    inboxRecentsEl.style.display = 'block';
-    populateRecentsList();
+    messageInput.style.flexBasis = '50%';
+    inboxDivider.classList.remove('hidden');
+    inboxRecentsStrip.classList.remove('hidden');
+    // Populate the recents strip
+    populateRecentsStrip();
   } else {
+    // Hide the split layout, textarea takes full width
     inbox.classList.remove('recents-active');
-    messageInput.style.width = '';
-    inboxRecentsEl.style.display = 'none';
+    messageInput.style.flexBasis = '';
+    inboxDivider.classList.add('hidden');
+    inboxRecentsStrip.classList.add('hidden');
   }
 }
 
-function populateRecentsList() {
+function populateRecentsStrip() {
   const state = getState();
-  const recentsList = $('recents-list');
-  if (!recentsList) return;
+  const view = app.getView ? app.getView() : null;
+  const recentsStrip = $('inbox-recents-strip');
+  if (!recentsStrip) return;
   
-  const servers = state.servers.filter(s => s.open || s.buffers.length > 0);
-  if (!servers.length) {
-    recentsList.innerHTML = '<p class="empty-hint">No hay salas recientes</p>';
+  // Collect all open channels from all servers
+  const allChannels = [];
+  
+  if (state.servers && state.servers.length) {
+    state.servers.forEach(server => {
+      if (server.buffers) {
+        server.buffers.forEach(buffer => {
+          if (buffer.kind === 'channel' && buffer.open) {
+            const unread = buffer.unread || 0;
+            const hasMention = buffer.mention ? true : false;
+            allChannels.push({
+              name: buffer.name,
+              serverId: server.id,
+              unread: unread,
+              hasMention: hasMention
+            });
+          }
+        });
+      }
+    });
+  }
+  
+  if (!allChannels.length) {
+    recentsStrip.innerHTML = '<span class="recents-pill muted">No hay canales</span>';
     return;
   }
   
-  const items = servers.map(server => {
-    const buffers = server.buffers || [];
-    const activeBuffers = buffers.filter(b => b.open);
-    if (!activeBuffers.length) return null;
-    
-    const totalUnread = activeBuffers.reduce((sum, b) => sum + (b.unread || 0), 0);
-    
-    return `<div class="recents-item" data-server="${server.id}" title="Ver ${server.name}">
-      <span class="recents-server">${server.name}</span>
-      <span class="recents-buffers">${activeBuffers.length} ${activeBuffers.length === 1 ? 'canal' : 'canales'}</span>
-      ${totalUnread > 0 ? `<span class="recents-unread">${totalUnread > 99 ? '99+' : totalUnread} nuevo${totalUnread > 1 ? 's' : ''}</span>` : ''}
-    </div>`;
-  }).filter(Boolean).join('');
+  // Sort: channels with mentions first, then unread, then alphabetical
+  allChannels.sort((a, b) => {
+    if (a.hasMention && !b.hasMention) return -1;
+    if (!a.hasMention && b.hasMention) return 1;
+    if (a.unread > 0 && b.unread === 0) return -1;
+    if (a.unread === 0 && b.unread > 0) return 1;
+    return a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
+  });
   
-  recentsList.innerHTML = items || '<p class="empty-hint">No hay salas recientes</p>';
+  // Render pills
+  const items = allChannels.map(channel => {
+    const pillClass = channel.hasMention ? 'mention' : 
+                      channel.unread > 0 ? 'unread' : 'muted';
+    const channelColor = channel.hasMention ? '--mention' :
+                         channel.unread > 0 ? '--accent' : '--muted';
+    return `<span class="recents-pill ${pillClass}" data-server="${channel.serverId}" data-channel="${channel.name}" 
+            title="${channel.name}" data-action="recents-pill">
+      <span class="recents-channel" style="color: var(${channelColor})">${esc(channel.name)}</span>
+    </span>`;
+  }).join('');
+  
+  recentsStrip.innerHTML = items;
+}
+
+// Handle clicks on recents pills
+function handleRecentsClick(event, element) {
+  const channelName = element.dataset.channel;
+  const serverId = element.dataset.server;
+  
+  if (event.auxclick) {
+    // Middle click: close the channel
+    closeChannelByName(channelName, serverId);
+  } else if (event.click || !event.buttons) {
+    // Left click: open the channel
+    openChannelByName(channelName, serverId);
+  }
+}
+
+function closeChannelByName(channelName, serverId) {
+  // Find the server and close the buffer
+  const server = state.servers.find(s => s.id === serverId);
+  if (server) {
+    const bufferKey = `${server.id}|${channelName}`;
+    app.closeBuffer(server.id, bufferKey);
+  }
+}
+
+function openChannelByName(channelName, serverId) {
+  // Find the server and open the buffer
+  const server = state.servers.find(s => s.id === serverId);
+  if (server) {
+    app.openBuffer(server.id, channelName);
+  }
 }
 
 function handleInputChanged() {
@@ -1347,6 +1416,7 @@ function renderMessages(view, state) {
   const buffer = view.activeBuffer;
   const bufferKey = `${view.activeServerId}|${buffer?.key || ''}`;
   const changedBuffer = ui.lastMessagesKey !== bufferKey;
+  const isLightBg = hexLuminance((state.theme?.colors?.background || "#151417").replace("#", "")) > 0.55;
   if (changedBuffer) {
     ui.lastMessagesKey = bufferKey;
     ui.autoScroll = true;
@@ -2013,6 +2083,7 @@ function handleContextMenu(event) {
 function bindEvents() {
   document.addEventListener('click', handleClick);
   document.addEventListener('contextmenu', handleContextMenu);
+  document.addEventListener('auxclick', handleAuxClick);
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && (isEmojiZoneVisible() || getState().settings.emojiZone.open)) {
@@ -2072,6 +2143,25 @@ function bindEvents() {
     if (meta?.silent) return;
     render();
   });
+}
+
+function handleAuxClick(event) {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  
+  const recentsPill = target.closest('[data-action="recents-pill"]');
+  if (!recentsPill) return;
+  
+  const channelName = recentsPill.dataset.channel;
+  const serverId = recentsPill.dataset.server;
+  
+  if (event.auxclick) {
+    // Middle click: close the channel
+    closeChannelByName(channelName, serverId);
+  } else {
+    // Left click: open the channel
+    openChannelByName(channelName, serverId);
+  }
 }
 
 export function initUI(appInstance) {
