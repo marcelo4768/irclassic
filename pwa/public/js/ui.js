@@ -48,6 +48,7 @@ const ui = {
 
 const $ = (id) => document.getElementById(id);
 const emojiWinkTimers = new WeakMap();
+const CLEARABLE_FIELD_SELECTOR = '#message-input, #servers-filter, #users-filter, #emoji-search, #settings-search';
 
 const ESCAPE_MAP = {
   '&': '&amp;',
@@ -210,6 +211,16 @@ function handleInputChanged() {
   autoResizeInput();
   app.setDraft(els.messageInput.value);
   updateInboxMode();
+}
+
+function clearTextBox(input) {
+  if (!input || input.value === '') return;
+  input.value = '';
+  if (input === els.messageInput) {
+    handleInputChanged();
+  } else {
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }
 }
 
 function insertIntoInput(text) {
@@ -764,6 +775,15 @@ function renderZonesTab(state) {
         </div>
         <div class="setting-controls">
           <label class="checkbox-label"><input type="checkbox" data-setting="topicBubble" ${settings.topicBubble !== false ? 'checked' : ''}> Mostrar burbuja de Topic</label>
+        </div>
+      </div>
+      <div class="hide-events-setting card-row">
+        <div class="setting-info">
+          <strong>Ocultar eventos de sala</strong>
+          <span>Oculta mensajes automáticos que no son enviados por usuarios, como entradas (joins), salidas (parts), desconexiones (quits), expulsiones (kicks), cambios de nick y cambios de tema.</span>
+        </div>
+        <div class="setting-controls">
+          <label class="checkbox-label"><input type="checkbox" data-setting="hideEvents" ${settings.hideEvents ? 'checked' : ''}> Ocultar eventos de sala</label>
         </div>
       </div>
       <div class="emoji-size-setting card-row">
@@ -1452,6 +1472,12 @@ function renderMessages(view, state) {
     const messages = buffer.messages;
     for (let i = 0; i < messages.length; i += 1) {
       const message = messages[i];
+      if (
+        state.settings.hideEvents &&
+        ['system', 'error', 'join', 'part', 'quit', 'kick', 'nick', 'topic'].includes(message.type)
+      ) {
+        continue;
+      }
       if (message.type === 'system' || message.type === 'error') {
         html.push(`<div class="msg-system ${message.type === 'error' ? 'msg-error' : ''}">${renderMessageBody(message.text)}</div>`);
         continue;
@@ -1714,6 +1740,14 @@ function handleSettingsEvent(event) {
     if (type !== 'change') return;
     updateState((state) => {
       state.settings.topicBubble = target.checked;
+    });
+    return;
+  }
+
+  if (target.dataset.setting === 'hideEvents') {
+    if (type !== 'change') return;
+    updateState((state) => {
+      state.settings.hideEvents = target.checked;
     });
     return;
   }
@@ -2095,6 +2129,92 @@ function bindEvents() {
     const files = Array.from(els.fileInput.files || []);
     els.fileInput.value = '';
     if (files.length) handleFilesUpload(files);
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown') return;
+    const target = event.target;
+    if (!(target instanceof Element) || !target.matches(CLEARABLE_FIELD_SELECTOR)) return;
+    if (!target.value) return;
+    if (target.id === 'message-input') {
+      const value = target.value;
+      const caret = target.selectionEnd ?? value.length;
+      const lastLineStart = value.lastIndexOf('\n') + 1;
+      if (caret < lastLineStart && caret !== value.length) return;
+      event.preventDefault();
+      clearTextBox(target);
+    } else {
+      event.preventDefault();
+      clearTextBox(target);
+    }
+  });
+
+  document.addEventListener(
+    'wheel',
+    (event) => {
+      if (event.deltaY <= 0) return;
+      const target = event.target;
+      if (!(target instanceof Element) || !target.matches(CLEARABLE_FIELD_SELECTOR)) return;
+      if (!target.value) return;
+      if (target.id === 'message-input') {
+        const pendingDown = target.scrollHeight - target.clientHeight - target.scrollTop > 1;
+        if (pendingDown) return;
+      }
+      event.preventDefault();
+      clearTextBox(target);
+    },
+    { passive: false }
+  );
+
+  let swipeStart = null;
+  const startSwipe = (x, y, target) => {
+    if (!(target instanceof Element) || !target.matches(CLEARABLE_FIELD_SELECTOR) || !target.value) {
+      swipeStart = null;
+      return;
+    }
+    swipeStart = { x, y, target };
+  };
+  const endSwipe = (x, y) => {
+    const start = swipeStart;
+    swipeStart = null;
+    if (!start || !start.target.isConnected) return;
+    const dy = y - start.y;
+    const dx = x - start.x;
+    if (dy >= 24 && Math.abs(dy) > Math.abs(dx)) {
+      clearTextBox(start.target);
+    }
+  };
+  document.addEventListener(
+    'touchstart',
+    (event) => {
+      const touch = event.touches?.[0];
+      if (!touch) return;
+      startSwipe(touch.clientX, touch.clientY, event.target);
+    },
+    { passive: true }
+  );
+  document.addEventListener(
+    'touchend',
+    (event) => {
+      const touch = event.changedTouches?.[0];
+      if (!touch) return;
+      endSwipe(touch.clientX, touch.clientY);
+    },
+    { passive: true }
+  );
+  document.addEventListener('touchcancel', () => {
+    swipeStart = null;
+  }, { passive: true });
+  document.addEventListener('pointerdown', (event) => {
+    if (event.button !== undefined && event.button !== 0) return;
+    startSwipe(event.clientX, event.clientY, event.target);
+  });
+  document.addEventListener('pointerup', (event) => {
+    if (event.button !== undefined && event.button !== 0) return;
+    endSwipe(event.clientX, event.clientY);
+  });
+  document.addEventListener('pointercancel', () => {
+    swipeStart = null;
   });
 
   if (els.serversFilter) {
