@@ -141,6 +141,7 @@ export function createDefaultState() {
       usersZone: { visibility: 'always', side: 'right', open: true },
       emojiZone: { visibility: 'auto', side: 'right', open: false },
       inbox: { visibility: 'always', side: 'right', open: true },
+      inboxRecents: false,
       timestamps: true,
       topicBubble: true,
       emojiSize: 50
@@ -267,6 +268,9 @@ export function normalizeState(raw) {
   state.settings.usersZone = normalizeZone(settings.usersZone, defaults.settings.usersZone);
   state.settings.emojiZone = normalizeZone(settings.emojiZone, defaults.settings.emojiZone);
   state.settings.inbox = normalizeZone(settings.inbox, defaults.settings.inbox);
+  state.settings.inboxRecents = settings.inboxRecents === undefined
+    ? false
+    : Boolean(settings.inboxRecents);
   state.settings.timestamps = settings.timestamps === undefined
     ? true
     : Boolean(settings.timestamps);

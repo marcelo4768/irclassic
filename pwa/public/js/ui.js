@@ -46,6 +46,8 @@ const ui = {
 
 const $ = (id) => document.getElementById(id);
 
+els.inboxRecentsEl = document.querySelector('.inbox-recents');
+
 const ESCAPE_MAP = {
   '&': '&amp;',
   '<': '&lt;',
@@ -112,6 +114,15 @@ function hexLuminance(hex) {
   return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
 }
 
+function nickColor(nick, isLightBg) {
+  if (!nick) return '#ece8e1';
+  const hash = nick.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  const h = (hash % 360) / 360;
+  const s = 0.7;
+  const l = isLightBg ? 0.35 : 0.65;
+  return `hsl(${Math.round(h * 360)}, ${Math.round(s * 100)}%, ${Math.round(l * 100)}%)`;
+}
+
 export function applyTheme(state = getState()) {
   const colors = state.theme?.colors || THEME_PRESETS['IRClassic Dark'];
   const root = document.documentElement;
@@ -164,7 +175,13 @@ function autoResizeInput() {
   const ta = els.messageInput;
   if (!ta) return;
   ta.style.height = 'auto';
-  const next = Math.min(Math.max(ta.scrollHeight || 44, 44), 132);
+  const style = window.getComputedStyle(ta);
+  const lineHeight = parseFloat(style.lineHeight) || 1.4;
+  const paddingTop = parseFloat(style.paddingTop) || 0;
+  const paddingBottom = parseFloat(style.paddingBottom) || 0;
+  const maxHeight = lineHeight * 3 + paddingTop + paddingBottom;
+  ta.style.height = 'auto';
+  const next = Math.min(Math.max(ta.scrollHeight || 44, 44), maxHeight);
   ta.style.height = `${next}px`;
 }
 
@@ -189,6 +206,55 @@ function updateInboxMode() {
     btn.classList.toggle('active', emojiOpen);
     btn.setAttribute('aria-expanded', emojiOpen ? 'true' : 'false');
   });
+  // Handle inbox recents sidebar
+  toggleInboxRecents(empty);
+}
+
+function toggleInboxRecents(isEmpty) {
+  const inboxRecents = getState().settings.inboxRecents;
+  const inbox = els.inbox;
+  const messageInput = els.messageInput;
+  const inboxRecentsEl = els.inboxRecentsEl || document.querySelector('.inbox-recents');
+  if (!inboxRecentsEl) return;
+  
+  if (isEmpty && inboxRecents) {
+    inbox.classList.add('recents-active');
+    messageInput.style.width = '50%';
+    inboxRecentsEl.style.display = 'block';
+    populateRecentsList();
+  } else {
+    inbox.classList.remove('recents-active');
+    messageInput.style.width = '';
+    inboxRecentsEl.style.display = 'none';
+  }
+}
+
+function populateRecentsList() {
+  const state = getState();
+  const recentsList = $('recents-list');
+  if (!recentsList) return;
+  
+  const servers = state.servers.filter(s => s.open || s.buffers.length > 0);
+  if (!servers.length) {
+    recentsList.innerHTML = '<p class="empty-hint">No hay salas recientes</p>';
+    return;
+  }
+  
+  const items = servers.map(server => {
+    const buffers = server.buffers || [];
+    const activeBuffers = buffers.filter(b => b.open);
+    if (!activeBuffers.length) return null;
+    
+    const totalUnread = activeBuffers.reduce((sum, b) => sum + (b.unread || 0), 0);
+    
+    return `<div class="recents-item" data-server="${server.id}" title="Ver ${server.name}">
+      <span class="recents-server">${server.name}</span>
+      <span class="recents-buffers">${activeBuffers.length} ${activeBuffers.length === 1 ? 'canal' : 'canales'}</span>
+      ${totalUnread > 0 ? `<span class="recents-unread">${totalUnread > 99 ? '99+' : totalUnread} nuevo${totalUnread > 1 ? 's' : ''}</span>` : ''}
+    </div>`;
+  }).filter(Boolean).join('');
+  
+  recentsList.innerHTML = items || '<p class="empty-hint">No hay salas recientes</p>';
 }
 
 function handleInputChanged() {
@@ -727,6 +793,18 @@ function renderZonesTab(state) {
       ${zoneRow('usersZone', 'Lista de usuarios', 'Usuarios del canal actual con filtro rápido y acción al pulsar para abrir un privado.')}
       ${zoneRow('emojiZone', 'Panel de emojis', 'Selector de emojis en un panel lateral flotante con cuadrícula, categorías y buscador. En móvil se muestra en la ventana única.')}
       ${zoneRow('inbox', 'Caja de texto / Inbox', 'Muestra acciones con el input vacío y Enviar (más Traducir/Send-EN si la IA está configurada) al escribir.')}
+      <div class="card-row">
+        <div class="setting-info">
+          <strong>Salas recientes en el inbox vacío</strong>
+          <span data-setting="inboxRecents" class="setting-hint">Mostrar lista de canales en la mitad derecha cuando el inbox esté vacío</span>
+        </div>
+        <div class="setting-controls">
+          <label class="checkbox-label">
+            <input type="checkbox" data-setting="inboxRecents" ${getState().settings.inboxRecents ? 'checked' : ''}>
+            Mostrar salas recientes
+          </label>
+        </div>
+      </div>
       <div class="topic-bubble-setting card-row">
         <div class="setting-info">
           <strong>Burbuja de Topic de sala</strong>
@@ -1252,9 +1330,13 @@ function renderUsers(view) {
         '+': 'voice'
       }[mode] || '';
       const isSelf = view.nick && user.nick.toLowerCase() === view.nick.toLowerCase();
+      const bgColor = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+      const isLightBg = bgColor && bgColor !== 'transparent'
+        ? hexLuminance(bgColor.replace('#', '')) > 0.55
+        : false;
       return `<button type="button" class="user-item ${isSelf ? 'is-self' : ''}" data-user="${esc(user.nick)}" title="${esc(modeName ? `${user.nick} (${modeName}) · abrir mensaje privado` : `${user.nick} · abrir mensaje privado`)}">
         ${user.modes ? `<span class="user-mode" aria-hidden="true">${esc(user.modes)}</span>` : ''}
-        <span class="user-nick">${esc(user.nick)}</span>
+        <span class="user-nick" style="color: ${nickColor(user.nick, isLightBg)}">${esc(user.nick)}</span>
       </button>`;
     })
     .join('');
@@ -1337,7 +1419,7 @@ function renderMessages(view, state) {
 
       html.push(`<div class="msg-row ${message.self ? 'own' : ''} ${mention ? 'mention' : ''} ${message.type === 'action' ? 'action' : ''} ${message.type === 'notice' ? 'notice' : ''}" data-msg-id="${esc(message.id)}">
         <div class="msg-meta">
-          <span class="msg-nick">${esc(message.nick)}</span>
+          <span class="msg-nick" style="color: ${nickColor(message.nick, isLightBg)}">${esc(message.nick)}</span>
           ${timeHtml}
           ${translateBtn}
         </div>
@@ -1592,6 +1674,16 @@ function handleSettingsEvent(event) {
   if (target.dataset.setting === 'notifications') {
     if (type !== 'change') return;
     handleNotificationToggle(target.checked);
+  }
+
+  if (target.dataset.setting === 'inboxRecents') {
+    if (type !== 'change') return;
+    updateState((state) => {
+      state.settings.inboxRecents = target.checked;
+    });
+    // Re-render to apply the new setting
+    renderSettings(getState());
+    toggleInboxRecents(els.messageInput.value.trim().length === 0);
   }
 }
 

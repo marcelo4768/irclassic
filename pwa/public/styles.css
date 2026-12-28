@@ -82,22 +82,14 @@ a:hover {
 }
 
 * {
-  scrollbar-width: thin;
-  scrollbar-color: var(--border) transparent;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
-::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 999px;
-}
-
-::-webkit-scrollbar-track {
-  background: transparent;
+*::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
 }
 
 :focus-visible {
@@ -929,6 +921,87 @@ a:hover {
 /* Inbox                                                                      */
 /* -------------------------------------------------------------------------- */
 
+.inbox-recents {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 50%;
+  border-left: 1px solid var(--border);
+  background: var(--panel);
+  padding: 10px;
+  overflow-y: auto;
+  display: none;
+}
+
+.inbox.recents-active .inbox-recents {
+  display: block;
+}
+
+.inbox.recents-active .message-input {
+  width: 50%;
+}
+
+.inbox-recents .recents-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.inbox-recents .recents-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.inbox-recents .recents-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 8px;
+  border-radius: 8px;
+  font-size: 0.82rem;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.inbox-recents .recents-item:hover {
+  background: var(--hover);
+}
+
+.inbox-recents .recents-server {
+  color: var(--text);
+  font-weight: 600;
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inbox-recents .recents-buffers {
+  color: var(--muted);
+  font-size: 0.72rem;
+  margin-left: 8px;
+}
+
+.inbox-recents .recents-unread {
+  background: var(--mention);
+  color: #201808;
+  border-radius: 999px;
+  padding: 1px 6px;
+  font-size: 0.64rem;
+  margin-left: 8px;
+}
+
+/* -------------------------------------------------------------------------- */
+/* Inbox                                                                      */
+/* -------------------------------------------------------------------------- */
+
 .inbox-restore-wrap {
   flex: 0 0 auto;
   padding: 8px 14px 12px;
@@ -959,16 +1032,45 @@ a:hover {
   border-top: 1px solid var(--border);
   background: var(--panel-2);
   padding: 10px 14px 12px;
+  overflow: hidden;
+}
+
+.inbox.recents-active {
+  /* When inboxRecents is active, split layout */
 }
 
 .inbox-inner {
   display: flex;
   align-items: flex-end;
   gap: 8px;
+  width: 100%;
+  transition: width 0.2s;
 }
 
 .inbox[data-side="left"] .inbox-inner {
   flex-direction: row-reverse;
+}
+
+/* Recents sidebar when inboxRecents is active */
+.inbox-recents {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 50%;
+  border-left: 1px solid var(--border);
+  background: var(--panel);
+  padding: 10px;
+  overflow-y: auto;
+  display: none; /* Hidden by default, shown when inboxRecents active */
+}
+
+.inbox.recents-active .inbox-recents {
+  display: block;
+}
+
+.inbox.recents-active .message-input {
+  width: 50%;
 }
 
 .message-input {
@@ -976,7 +1078,8 @@ a:hover {
   min-width: 0;
   resize: none;
   min-height: 44px;
-  max-height: 132px;
+  max-height: calc(1.4em * 3 + 20px);
+  overflow-y: auto;
   padding: 10px 14px;
   border-radius: 18px;
   border: 1px solid var(--border);
@@ -1258,6 +1361,8 @@ a:hover {
   padding: 7px 9px;
   border-radius: 9px;
   font-size: 0.86rem;
+  flex-direction: row;
+  justify-content: flex-start;
 }
 
 .user-item:hover {
@@ -1280,6 +1385,17 @@ a:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Lateralizacion de nicks segun lado del panel */
+.zone-users[data-side="left"] .user-item {
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.zone-users[data-side="right"] .user-item {
+  justify-content: flex-end;
+  text-align: right;
 }
 
 .empty-hint {
