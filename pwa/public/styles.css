@@ -81,15 +81,27 @@ a:hover {
   background: var(--accent-soft);
 }
 
-* {
-  scrollbar-width: none;
-  -ms-overflow-style: none;
+html,
+body,
+*,
+.users-list,
+.message-input,
+.messages,
+.server-list-wrap,
+.emoji-grid,
+.settings-panel {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none !important;
 }
 
-*::-webkit-scrollbar {
-  width: 0;
-  height: 0;
-  display: none;
+*::-webkit-scrollbar,
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-thumb,
+textarea::-webkit-scrollbar {
+  width: 0 !important;
+  height: 0 !important;
+  display: none !important;
+  background: transparent !important;
 }
 
 :focus-visible {
@@ -1272,6 +1284,18 @@ a:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.zone-users[data-side="left"] .user-item {
+  flex-direction: row;
+  justify-content: flex-start;
+  text-align: left;
+}
+
+.zone-users[data-side="right"] .user-item {
+  flex-direction: row-reverse;
+  justify-content: flex-start;
+  text-align: right;
 }
 
 .empty-hint {

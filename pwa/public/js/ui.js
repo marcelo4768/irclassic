@@ -112,6 +112,18 @@ function hexLuminance(hex) {
   return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
 }
 
+function nickColor(nick, isLightBg) {
+  const key = String(nick || '').toLowerCase();
+  let hash = 0;
+  for (let i = 0; i < key.length; i += 1) {
+    hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  }
+  const hue = hash % 360;
+  const saturation = 72;
+  const lightness = isLightBg ? 34 : 68;
+  return `hsl(${hue}, ${saturation}%, ${lightness}%)`;
+}
+
 export function applyTheme(state = getState()) {
   const colors = state.theme?.colors || THEME_PRESETS['IRClassic Dark'];
   const root = document.documentElement;
@@ -1241,6 +1253,8 @@ function renderUsers(view) {
     return;
   }
 
+  const isLightBg = hexLuminance(getState().theme?.colors?.background || '#151417') > 0.55;
+
   els.usersList.innerHTML = filtered
     .map((user) => {
       const mode = user.modes ? user.modes[0] : '';
@@ -1254,7 +1268,7 @@ function renderUsers(view) {
       const isSelf = view.nick && user.nick.toLowerCase() === view.nick.toLowerCase();
       return `<button type="button" class="user-item ${isSelf ? 'is-self' : ''}" data-user="${esc(user.nick)}" title="${esc(modeName ? `${user.nick} (${modeName}) · abrir mensaje privado` : `${user.nick} · abrir mensaje privado`)}">
         ${user.modes ? `<span class="user-mode" aria-hidden="true">${esc(user.modes)}</span>` : ''}
-        <span class="user-nick">${esc(user.nick)}</span>
+        <span class="user-nick" style="color: ${nickColor(user.nick, isLightBg)}">${esc(user.nick)}</span>
       </button>`;
     })
     .join('');
