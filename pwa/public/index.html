@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#a68c44">
+  <meta name="description" content="IRClassic Web — cliente IRC minimalista en tu navegador.">
+  <title>IRClassic Web</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" href="./assets/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="./assets/icon.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <div id="app" class="app" data-mobile-view="chat">
+    <header class="mobile-bar" aria-label="Navegación móvil">
+      <div class="mobile-brand">
+        <img src="./assets/icon.svg" alt="" width="22" height="22">
+        <span>IRClassic Web</span>
+      </div>
+      <nav class="mobile-tabs" role="tablist" aria-label="Zonas">
+        <button type="button" class="mobile-tab" role="tab" data-mobile-tab="servers" aria-selected="false">Servidores</button>
+        <button type="button" class="mobile-tab active" role="tab" data-mobile-tab="chat" aria-selected="true">Chat</button>
+        <button type="button" class="mobile-tab" role="tab" data-mobile-tab="users" aria-selected="false">Usuarios</button>
+      </nav>
+    </header>
+
+    <main class="layout" id="layout">
+      <aside id="zone-servers" class="zone zone-servers" data-side="left" aria-label="Lista de servidores y canales">
+        <div class="zone-header">
+          <div class="brand">
+            <img src="./assets/icon.svg" alt="" width="24" height="24">
+            <div class="brand-text"><strong>IRClassic</strong><span>Web</span></div>
+          </div>
+          <div class="zone-header-actions">
+            <button type="button" class="icon-btn" data-action="swap-sides" title="Intercambiar lados" aria-label="Intercambiar lados">⇄</button>
+            <button type="button" class="icon-btn" data-action="toggle-servers" title="Ocultar lista de servidores" aria-label="Ocultar lista de servidores">✕</button>
+          </div>
+        </div>
+        <div class="server-list-wrap">
+          <div id="server-list" class="server-list"></div>
+        </div>
+        <div class="zone-footer">
+          <button type="button" class="footer-btn" id="settings-footer-btn" data-action="open-settings" data-tab="zones" title="Configuración">
+            <span aria-hidden="true">⚙</span> Configuración
+          </button>
+          <button type="button" class="footer-btn" data-action="new-server" title="Agregar servidor">
+            <span aria-hidden="true">＋</span> Servidor
+          </button>
+        </div>
+      </aside>
+
+      <section id="zone-chat" class="zone zone-chat" aria-label="Área de chat">
+        <header class="chat-header">
+          <button type="button" class="icon-btn chat-toggle-servers" data-action="toggle-servers" title="Lista de servidores" aria-label="Lista de servidores">☰</button>
+          <div class="chat-title-wrap">
+            <h1 id="chat-title" class="chat-title">IRClassic Web</h1>
+            <p id="chat-subtitle" class="chat-subtitle"></p>
+          </div>
+          <div class="chat-header-actions">
+            <span id="connection-pill" class="connection-pill" data-status="disconnected">Desconectado</span>
+            <button type="button" class="icon-btn" data-action="swap-sides" title="Intercambiar lados" aria-label="Intercambiar lados">⇄</button>
+            <button type="button" class="icon-btn" data-action="toggle-inbox" title="Mostrar u ocultar caja de texto" aria-label="Mostrar u ocultar caja de texto">⌨</button>
+            <button type="button" class="icon-btn chat-toggle-users" data-action="toggle-users" title="Lista de usuarios" aria-label="Lista de usuarios">👥</button>
+          </div>
+        </header>
+
+        <div id="chat-body" class="chat-body">
+          <div id="messages" class="messages" aria-live="polite"></div>
+          <div id="settings-panel" class="settings-panel hidden" aria-label="Configuración"></div>
+        </div>
+
+        <div id="inbox-restore-wrap" class="inbox-restore-wrap hidden">
+          <button type="button" class="restore-inbox-btn" data-action="toggle-inbox">Mostrar caja de texto</button>
+        </div>
+
+        <div id="inbox" class="inbox" data-side="right">
+          <div class="inbox-inner">
+            <textarea id="message-input" class="message-input" rows="1" placeholder="Mensaje o /comando…" autocomplete="off" spellcheck="true" aria-label="Mensaje"></textarea>
+            <div id="inbox-actions" class="inbox-actions">
+              <div class="actions-empty">
+                <button type="button" class="icon-btn" data-action="upload" title="Subir archivo" aria-label="Subir archivo">📎</button>
+                <button type="button" class="icon-btn" data-action="emoji" title="Selector de emojis" aria-label="Selector de emojis">😊</button>
+                <button type="button" class="icon-btn" data-action="toggle-servers" title="Lista de servidores" aria-label="Lista de servidores">☰</button>
+                <button type="button" class="icon-btn" data-action="toggle-users" title="Lista de usuarios" aria-label="Lista de usuarios">👥</button>
+              </div>
+              <div class="actions-typing hidden">
+                <button type="button" class="ai-btn hidden" data-action="send-en" title="Traducir al inglés y enviar" aria-label="Traducir al inglés y enviar">EN</button>
+                <button type="button" class="send-btn" data-action="send" title="Enviar (Enter)" aria-label="Enviar">➤</button>
+              </div>
+            </div>
+          </div>
+          <input id="file-input" type="file" class="hidden" multiple aria-hidden="true" tabindex="-1">
+          <div id="emoji-picker" class="emoji-picker hidden" aria-label="Selector de emojis"></div>
+        </div>
+        <div id="upload-progress" class="upload-progress hidden" role="status"></div>
+      </section>
+
+      <aside id="zone-users" class="zone zone-users" data-side="right" aria-label="Lista de usuarios">
+        <div class="zone-header">
+          <div class="zone-title">
+            <strong>Usuarios</strong>
+            <span id="users-count" class="count-pill">0</span>
+          </div>
+          <div class="zone-header-actions">
+            <button type="button" class="icon-btn" data-action="swap-sides" title="Intercambiar lados" aria-label="Intercambiar lados">⇄</button>
+            <button type="button" class="icon-btn" data-action="toggle-users" title="Ocultar lista de usuarios" aria-label="Ocultar lista de usuarios">✕</button>
+          </div>
+        </div>
+        <div class="users-filter-wrap">
+          <input id="users-filter" class="text-input" type="search" placeholder="Filtrar usuarios…" autocomplete="off" aria-label="Filtrar usuarios">
+        </div>
+        <div id="users-list" class="users-list"></div>
+      </aside>
+    </main>
+
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+  </div>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
