@@ -46,10 +46,6 @@ const ui = {
 
 const $ = (id) => document.getElementById(id);
 
-els.inboxRecentsEl = document.querySelector('.inbox-recents');
-els.inboxDividerspan = document.getElementById('inbox-divider');
-els.inboxRecentsStripEl = document.getElementById('inbox-recents-strip');
-
 const ESCAPE_MAP = {
   '&': '&amp;',
   '<': '&lt;',
@@ -116,15 +112,6 @@ function hexLuminance(hex) {
   return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
 }
 
-function nickColor(nick, isLightBg) {
-  if (!nick) return '#ece8e1';
-  const hash = nick.split('').reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
-  const h = (hash % 360) / 360;
-  const s = 0.72;
-  const l = isLightBg ? 0.34 : 0.68;
-  return `hsl(${Math.round(h * 360)}, ${Math.round(s * 100)}%, ${Math.round(l * 100)}%)`;
-}
-
 export function applyTheme(state = getState()) {
   const colors = state.theme?.colors || THEME_PRESETS['IRClassic Dark'];
   const root = document.documentElement;
@@ -177,13 +164,7 @@ function autoResizeInput() {
   const ta = els.messageInput;
   if (!ta) return;
   ta.style.height = 'auto';
-  const style = window.getComputedStyle(ta);
-  const lineHeight = parseFloat(style.lineHeight) || 1.4;
-  const paddingTop = parseFloat(style.paddingTop) || 0;
-  const paddingBottom = parseFloat(style.paddingBottom) || 0;
-  const maxHeight = lineHeight * 3 + paddingTop + paddingBottom;
-  ta.style.height = 'auto';
-  const next = Math.min(Math.max(ta.scrollHeight || 44, 44), maxHeight);
+  const next = Math.min(Math.max(ta.scrollHeight || 44, 44), 132);
   ta.style.height = `${next}px`;
 }
 
@@ -208,140 +189,6 @@ function updateInboxMode() {
     btn.classList.toggle('active', emojiOpen);
     btn.setAttribute('aria-expanded', emojiOpen ? 'true' : 'false');
   });
-  // Handle inbox recents sidebar
-  toggleInboxRecents(empty);
-}
-
-function toggleInboxRecents(isEmpty) {
-  const inboxRecents = getState().settings.inboxRecents;
-  const messageInput = els.messageInput;
-  const inbox = els.inbox;
-  const inboxDivider = els.inboxDividerspan || document.getElementById('inbox-divider');
-  const inboxRecentsStrip = els.inboxRecentsStripEl || document.getElementById('inbox-recents-strip');
-  const inboxFocusedRoom = els.inboxFocusedRoom || document.getElementById('inbox-focused-room');
-  if (!inboxDivider || !inboxRecentsStrip || !inboxFocusedRoom) return;
-  
-  const empty = isEmpty || messageInput.value.trim().length === 0;
-  const view = app.getView ? app.getView() : null;
-  const activeBufferKey = view ? `${view.activeServerId}|${view.activeBufferKey || ''}` : '';
-  
-  if (inboxRecents && empty) {
-    // Show the split layout
-    inbox.classList.add('recents-active');
-    messageInput.style.flexBasis = '50%';
-    inboxDivider.classList.remove('hidden');
-    inboxRecentsStrip.classList.remove('hidden');
-    inboxFocusedRoom.classList.remove('hidden');
-    
-    // Show focused room name on the left
-    if (view && view.activeBuffer && view.activeBuffer.name) {
-      inboxFocusedRoom.textContent = esc(view.activeBuffer.name);
-      inboxFocusedRoom.classList.remove('hidden');
-    } else {
-      inboxFocusedRoom.classList.add('hidden');
-    }
-    
-    // Populate the recents strip (unfocused channels only)
-    populateRecentsStrip();
-  } else {
-    // Hide the split layout, textarea takes full width
-    inbox.classList.remove('recents-active');
-    messageInput.style.flexBasis = '';
-    inboxDivider.classList.add('hidden');
-    inboxRecentsStrip.classList.add('hidden');
-    inboxFocusedRoom.classList.add('hidden');
-  }
-}
-
-function populateRecentsStrip() {
-  const state = getState();
-  const view = app.getView ? app.getView() : null;
-  const recentsStrip = $('inbox-recents-strip');
-  if (!recentsStrip) return;
-  
-  // Collect all open channels from all servers, EXCLUDING the currently focused buffer
-  const allChannels = [];
-  const focusedBufferKey = view ? `${view.activeServerId}|${view.activeBuffer?.key || ''}` : '';
-  
-  if (state.servers && state.servers.length) {
-    state.servers.forEach(server => {
-      if (server.buffers) {
-        server.buffers.forEach(buffer => {
-          // Skip the currently focused buffer
-          if (focusedBufferKey && `${server.id}|${buffer.key}` === focusedBufferKey) return;
-          if (buffer.kind === 'channel' && buffer.open) {
-            const unread = buffer.unread || 0;
-            const hasMention = buffer.mention ? true : false;
-            allChannels.push({
-              name: buffer.name,
-              serverId: server.id,
-              unread: unread,
-              hasMention: hasMention
-            });
-          }
-        });
-      }
-    });
-  }
-  
-  if (!allChannels.length) {
-    recentsStrip.innerHTML = '<span class="recents-pill muted">No hay canales</span>';
-    return;
-  }
-  
-  // Sort: channels with mentions first, then unread, then alphabetical
-  allChannels.sort((a, b) => {
-    if (a.hasMention && !b.hasMention) return -1;
-    if (!a.hasMention && b.hasMention) return 1;
-    if (a.unread > 0 && b.unread === 0) return -1;
-    if (a.unread === 0 && b.unread > 0) return 1;
-    return a.name.localeCompare(b.name, 'es', { sensitivity: 'base' });
-  });
-  
-  // Render pills
-  const items = allChannels.map(channel => {
-    const pillClass = channel.hasMention ? 'mention' : 
-                      channel.unread > 0 ? 'unread' : 'muted';
-    const channelColor = channel.hasMention ? '--mention' :
-                         channel.unread > 0 ? '--accent' : '--muted';
-    return `<span class="recents-pill ${pillClass}" data-server="${channel.serverId}" data-channel="${channel.name}" 
-            title="${channel.name}" data-action="recents-pill">
-      <span class="recents-channel" style="color: var(${channelColor})">${esc(channel.name)}</span>
-    </span>`;
-  }).join('');
-  
-  recentsStrip.innerHTML = items;
-}
-
-// Handle clicks on recents pills
-function handleRecentsClick(event, element) {
-  const channelName = element.dataset.channel;
-  const serverId = element.dataset.server;
-  
-  if (event.auxclick) {
-    // Middle click: close the channel
-    closeChannelByName(channelName, serverId);
-  } else if (event.click || !event.buttons) {
-    // Left click: open the channel
-    openChannelByName(channelName, serverId);
-  }
-}
-
-function closeChannelByName(channelName, serverId) {
-  // Find the server and close the buffer
-  const server = state.servers.find(s => s.id === serverId);
-  if (server) {
-    const bufferKey = `${server.id}|${channelName}`;
-    app.closeBuffer(server.id, bufferKey);
-  }
-}
-
-function openChannelByName(channelName, serverId) {
-  // Find the server and open the buffer
-  const server = state.servers.find(s => s.id === serverId);
-  if (server) {
-    app.openBuffer(server.id, channelName);
-  }
 }
 
 function handleInputChanged() {
@@ -880,18 +727,6 @@ function renderZonesTab(state) {
       ${zoneRow('usersZone', 'Lista de usuarios', 'Usuarios del canal actual con filtro rápido y acción al pulsar para abrir un privado.')}
       ${zoneRow('emojiZone', 'Panel de emojis', 'Selector de emojis en un panel lateral flotante con cuadrícula, categorías y buscador. En móvil se muestra en la ventana única.')}
       ${zoneRow('inbox', 'Caja de texto / Inbox', 'Muestra acciones con el input vacío y Enviar (más Traducir/Send-EN si la IA está configurada) al escribir.')}
-      <div class="card-row">
-        <div class="setting-info">
-          <strong>Salas recientes en el inbox vacío</strong>
-          <span data-setting="inboxRecents" class="setting-hint">Mostrar lista de canales en la mitad derecha cuando el inbox esté vacío</span>
-        </div>
-        <div class="setting-controls">
-          <label class="checkbox-label">
-            <input type="checkbox" data-setting="inboxRecents" ${getState().settings.inboxRecents ? 'checked' : ''}>
-            Mostrar salas recientes
-          </label>
-        </div>
-      </div>
       <div class="topic-bubble-setting card-row">
         <div class="setting-info">
           <strong>Burbuja de Topic de sala</strong>
@@ -1417,13 +1252,9 @@ function renderUsers(view) {
         '+': 'voice'
       }[mode] || '';
       const isSelf = view.nick && user.nick.toLowerCase() === view.nick.toLowerCase();
-      const bgColor = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
-      const isLightBg = bgColor && bgColor !== 'transparent'
-        ? hexLuminance(bgColor.replace('#', '')) > 0.55
-        : false;
       return `<button type="button" class="user-item ${isSelf ? 'is-self' : ''}" data-user="${esc(user.nick)}" title="${esc(modeName ? `${user.nick} (${modeName}) · abrir mensaje privado` : `${user.nick} · abrir mensaje privado`)}">
         ${user.modes ? `<span class="user-mode" aria-hidden="true">${esc(user.modes)}</span>` : ''}
-        <span class="user-nick" style="color: ${nickColor(user.nick, isLightBg)}">${esc(user.nick)}</span>
+        <span class="user-nick">${esc(user.nick)}</span>
       </button>`;
     })
     .join('');
@@ -1434,7 +1265,6 @@ function renderMessages(view, state) {
   const buffer = view.activeBuffer;
   const bufferKey = `${view.activeServerId}|${buffer?.key || ''}`;
   const changedBuffer = ui.lastMessagesKey !== bufferKey;
-  const isLightBg = hexLuminance((state.theme?.colors?.background || "#151417").replace("#", "")) > 0.55;
   if (changedBuffer) {
     ui.lastMessagesKey = bufferKey;
     ui.autoScroll = true;
@@ -1507,7 +1337,7 @@ function renderMessages(view, state) {
 
       html.push(`<div class="msg-row ${message.self ? 'own' : ''} ${mention ? 'mention' : ''} ${message.type === 'action' ? 'action' : ''} ${message.type === 'notice' ? 'notice' : ''}" data-msg-id="${esc(message.id)}">
         <div class="msg-meta">
-          <span class="msg-nick" style="color: ${nickColor(message.nick, isLightBg)}">${esc(message.nick)}</span>
+          <span class="msg-nick">${esc(message.nick)}</span>
           ${timeHtml}
           ${translateBtn}
         </div>
@@ -1763,16 +1593,6 @@ function handleSettingsEvent(event) {
     if (type !== 'change') return;
     handleNotificationToggle(target.checked);
   }
-
-  if (target.dataset.setting === 'inboxRecents') {
-    if (type !== 'change') return;
-    updateState((state) => {
-      state.settings.inboxRecents = target.checked;
-    });
-    // Re-render to apply the new setting
-    renderSettings(getState());
-    toggleInboxRecents(els.messageInput.value.trim().length === 0);
-  }
 }
 
 function handleSettingsSubmit(event) {
@@ -1978,14 +1798,6 @@ function handleClick(event) {
 
   const actionElement = target.closest('[data-action]');
   if (actionElement) {
-    if (actionElement.dataset.action === 'recents-pill') {
-      const channelName = actionElement.dataset.channel;
-      const serverId = actionElement.dataset.server;
-      if (channelName && serverId) {
-        app.openBuffer(serverId, channelName);
-      }
-      return;
-    }
     handleAction(actionElement, event);
     return;
   }
@@ -2109,7 +1921,6 @@ function handleContextMenu(event) {
 function bindEvents() {
   document.addEventListener('click', handleClick);
   document.addEventListener('contextmenu', handleContextMenu);
-  document.addEventListener('auxclick', handleAuxClick);
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && (isEmojiZoneVisible() || getState().settings.emojiZone.open)) {
@@ -2169,25 +1980,6 @@ function bindEvents() {
     if (meta?.silent) return;
     render();
   });
-}
-
-function handleAuxClick(event) {
-  const target = event.target;
-  if (!(target instanceof Element)) return;
-  
-  const recentsPill = target.closest('[data-action="recents-pill"]');
-  if (!recentsPill) return;
-  
-  const channelName = recentsPill.dataset.channel;
-  const serverId = recentsPill.dataset.server;
-  
-  if (event.auxclick) {
-    // Middle click: close the channel
-    closeChannelByName(channelName, serverId);
-  } else {
-    // Left click: open the channel
-    openChannelByName(channelName, serverId);
-  }
 }
 
 export function initUI(appInstance) {
