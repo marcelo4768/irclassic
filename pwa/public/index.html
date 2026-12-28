@@ -101,17 +101,15 @@
       </section>
 
       <aside id="zone-users" class="zone zone-users" data-side="right" aria-label="Lista de usuarios">
-        <div class="zone-header">
-          <div class="zone-title">
+        <div id="users-list" class="users-list"></div>
+        <div class="users-toolbar-row">
+          <div class="users-sub-bubble users-count-bubble">
             <strong>Usuarios</strong>
             <span id="users-count" class="count-pill">0</span>
           </div>
-          <div class="zone-header-actions">
-            <button type="button" class="icon-btn" data-action="swap-sides" title="Intercambiar lados" aria-label="Intercambiar lados">⇄</button>
-            <button type="button" class="icon-btn" data-action="toggle-users" title="Ocultar lista de usuarios" aria-label="Ocultar lista de usuarios">✕</button>
-          </div>
+          <button type="button" class="users-sub-bubble users-action-bubble" data-action="swap-sides" title="Intercambiar lados" aria-label="Intercambiar lados">⇄</button>
+          <button type="button" class="users-sub-bubble users-action-bubble" data-action="toggle-users" title="Cerrar lista de usuarios" aria-label="Cerrar lista de usuarios">✕</button>
         </div>
-        <div id="users-list" class="users-list"></div>
         <div class="users-filter-wrap panel-search-wrap">
           <input id="users-filter" class="text-input" type="search" placeholder="Filtrar usuarios…" autocomplete="off" aria-label="Filtrar usuarios">
         </div>

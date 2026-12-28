@@ -1273,7 +1273,7 @@ textarea::-webkit-scrollbar {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  margin: 4px 10px 10px 10px;
+  margin: 10px 10px 0 10px;
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: 14px;
@@ -1283,8 +1283,47 @@ textarea::-webkit-scrollbar {
   gap: 2px;
 }
 
+.users-toolbar-row {
+  flex: 0 0 auto;
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 8px;
+  margin: 10px 10px 0 10px;
+}
+
+.users-sub-bubble {
+  height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.users-count-bubble {
+  padding: 0 10px;
+  justify-content: space-between;
+  font-size: 0.84rem;
+  min-width: 0;
+}
+
+.users-action-bubble {
+  width: 36px;
+  padding: 0;
+  font-size: 1rem;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.users-action-bubble:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .zone-users .panel-search-wrap {
-  padding: 0 10px 10px 10px;
+  padding: 10px;
 }
 
 .user-item {
