@@ -1,6 +1,5 @@
-name = "irclassic-web"
-compatibility_date = "2026-12-28"
-pages_build_output_dir = "public"
+name = "irclassic"
+compatibility_date = "2025-01-01"
 
-# IRClassic Web es una PWA estática (HTML5 + CSS3 + JavaScript ES Modules).
-# Cloudflare Pages sirve directamente el contenido de ./public sin build.
+[assets]
+directory = "./public"
