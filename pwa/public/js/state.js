@@ -123,7 +123,8 @@ export function createDefaultState() {
       emojiZone: { visibility: 'auto', side: 'right', open: false },
       inbox: { visibility: 'always', side: 'right', open: true },
       timestamps: true,
-      topicBubble: true
+      topicBubble: true,
+      emojiSize: 50
     },
     theme: {
       preset: DEFAULT_THEME_NAME,
@@ -251,6 +252,10 @@ export function normalizeState(raw) {
   state.settings.topicBubble = settings.topicBubble === undefined
     ? true
     : Boolean(settings.topicBubble);
+  const rawEmojiSize = Number(settings.emojiSize);
+  state.settings.emojiSize = Number.isFinite(rawEmojiSize)
+    ? Math.min(60, Math.max(40, Math.round(rawEmojiSize)))
+    : 50;
 
   // Compatibilidad con posibles claves planas antiguas.
   if (typeof settings.serversSide === 'string') state.settings.serversZone.side = settings.serversSide === 'right' ? 'right' : 'left';

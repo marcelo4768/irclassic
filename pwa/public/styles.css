@@ -8,6 +8,8 @@
   --text: #ece8e1;
   --mention: #e6c15c;
   --accent-contrast: #141217;
+  --emoji-size: 50px;
+  --side-panel-width: calc(var(--emoji-size) * 4 + 42px);
 
   --panel: var(--bg);
   --panel: color-mix(in srgb, var(--bg) 78%, var(--bubble));
@@ -136,8 +138,8 @@ a:hover {
 }
 
 .zone-servers {
-  flex: 0 0 272px;
-  width: 272px;
+  flex: 0 0 var(--side-panel-width);
+  width: var(--side-panel-width);
 }
 
 .zone-chat {
@@ -148,8 +150,8 @@ a:hover {
 }
 
 .zone-users {
-  flex: 0 0 228px;
-  width: 228px;
+  flex: 0 0 var(--side-panel-width);
+  width: var(--side-panel-width);
 }
 
 .zone-servers[data-side="left"] {
@@ -173,8 +175,8 @@ a:hover {
 }
 
 .zone-emoji {
-  flex: 0 0 272px;
-  width: 272px;
+  flex: 0 0 var(--side-panel-width);
+  width: var(--side-panel-width);
   background: var(--panel);
 }
 
@@ -1124,8 +1126,8 @@ a:hover {
 }
 
 .emoji-cat {
-  width: 46px;
-  height: 46px;
+  width: var(--emoji-size);
+  height: var(--emoji-size);
   padding: 0;
   border-radius: 12px;
   display: inline-flex;
@@ -1134,7 +1136,7 @@ a:hover {
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
-  font-size: 1.9rem;
+  font-size: calc(var(--emoji-size) * 0.66);
   line-height: 1;
   flex: 0 0 auto;
 }
@@ -1164,18 +1166,19 @@ a:hover {
   overflow-y: auto;
   padding: 10px;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
-  gap: 3px;
+  grid-template-columns: repeat(4, var(--emoji-size));
+  gap: 4px;
+  justify-content: center;
   align-content: start;
 }
 
 .emoji-btn {
-  width: 100%;
-  aspect-ratio: 1;
+  width: var(--emoji-size);
+  height: var(--emoji-size);
   border: none;
   background: transparent;
   border-radius: 9px;
-  font-size: 1.9rem;
+  font-size: calc(var(--emoji-size) * 0.66);
   line-height: 1;
   display: flex;
   align-items: center;
@@ -1521,6 +1524,18 @@ input[type="checkbox"] {
 input[type="checkbox"]:disabled {
   cursor: not-allowed;
   opacity: 0.5;
+}
+
+input[type="range"] {
+  accent-color: var(--accent);
+  width: 150px;
+  cursor: pointer;
+}
+
+[data-emoji-size-value] {
+  min-width: 48px;
+  text-align: right;
+  color: var(--accent);
 }
 
 .btn {
@@ -1900,14 +1915,10 @@ code {
 
 @media (max-width: 1100px) and (min-width: 821px) {
   .zone-servers,
+  .zone-users,
   .zone-emoji {
-    flex-basis: 238px;
-    width: 238px;
-  }
-
-  .zone-users {
-    flex-basis: 200px;
-    width: 200px;
+    flex: 0 0 var(--side-panel-width);
+    width: var(--side-panel-width);
   }
 }
 

@@ -127,6 +127,7 @@ export function applyTheme(state = getState()) {
   }
   const accent = colors.accent || '#a68c44';
   root.style.setProperty('--accent-contrast', hexLuminance(accent) > 0.5 ? '#141217' : '#ffffff');
+  root.style.setProperty('--emoji-size', (state.settings.emojiSize || 50) + 'px');
   root.style.colorScheme = hexLuminance(colors.background || '#151417') > 0.55 ? 'light' : 'dark';
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', accent);
@@ -688,6 +689,7 @@ function renderServerForm(draft) {
 
 function renderZonesTab(state) {
   const settings = state.settings;
+  const emojiSize = settings.emojiSize || 50;
   const zoneRow = (zoneKey, title, description) => {
     const zone = settings[zoneKey];
     return `<div class="zone-setting card-row">
@@ -728,6 +730,20 @@ function renderZonesTab(state) {
         </div>
         <div class="setting-controls">
           <label class="checkbox-label"><input type="checkbox" data-setting="topicBubble" ${settings.topicBubble !== false ? 'checked' : ''}> Mostrar burbuja de Topic</label>
+        </div>
+      </div>
+      <div class="emoji-size-setting card-row">
+        <div class="setting-info">
+          <strong>Tamaño de emojis y ancho de paneles</strong>
+          <span>Ajusta el tamaño de emojis y categorías (4 emojis por fila) y el ancho uniforme de los paneles laterales.</span>
+        </div>
+        <div class="setting-controls">
+          <label class="field-inline">
+            <span>Tamaño</span>
+            <input type="range" min="40" max="60" step="1" data-setting="emojiSize" value="${emojiSize}" aria-label="Tamaño de emojis en píxeles">
+          </label>
+          <code data-emoji-size-value>${emojiSize} px</code>
+          <button type="button" class="btn btn-small" data-action="reset-emoji-size">Restablecer 50 px</button>
         </div>
       </div>
     </div>
@@ -1505,6 +1521,18 @@ function handleSettingsEvent(event) {
     return;
   }
 
+  if (target.dataset.setting === 'emojiSize') {
+    if (type !== 'input' && type !== 'change') return;
+    const size = Math.min(60, Math.max(40, Math.round(Number(target.value) || 50)));
+    updateState((state) => {
+      state.settings.emojiSize = size;
+    }, { silent: true });
+    applyTheme(getState());
+    const valueEl = document.querySelector('[data-emoji-size-value]');
+    if (valueEl) valueEl.textContent = `${size} px`;
+    return;
+  }
+
   if (target.dataset.setting === 'notifications') {
     if (type !== 'change') return;
     handleNotificationToggle(target.checked);
@@ -1658,6 +1686,11 @@ function handleAction(element, event) {
       });
       break;
     }
+    case 'reset-emoji-size':
+      updateState((state) => {
+        state.settings.emojiSize = 50;
+      });
+      break;
     case 'test-notification':
       testNotification();
       break;
