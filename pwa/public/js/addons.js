@@ -956,11 +956,10 @@ const RAW_EMOJIS = {
 };
 
 export const EMOJI_CATEGORIES = [
-  { id: 'recent', label: 'Recientes', icon: '🕘' },
-  { id: 'smileys', label: 'Smileys', icon: '😊' },
-  { id: 'people', label: 'Personas', icon: '🧑' },
-  { id: 'animals', label: 'Animales', icon: '🐾' },
-  { id: 'food', label: 'Comida', icon: '🍕' },
+  { id: 'smileys', label: 'Smileys', icon: '😀' },
+  { id: 'people', label: 'Personas', icon: '👋' },
+  { id: 'animals', label: 'Animales', icon: '🐱' },
+  { id: 'food', label: 'Comida', icon: '🍔' },
   { id: 'travel', label: 'Viajes', icon: '✈️' },
   { id: 'activities', label: 'Actividades', icon: '⚽' },
   { id: 'objects', label: 'Objetos', icon: '💡' },

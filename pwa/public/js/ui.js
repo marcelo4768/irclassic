@@ -342,6 +342,13 @@ function renderEmojiCats() {
   ).join('');
 }
 
+function resetEmojiToRecent() {
+  ui.emojiCategory = 'recent';
+  ui.emojiQuery = '';
+  const search = els.emojiSearch || $('emoji-search');
+  if (search) search.value = '';
+}
+
 function toggleEmojiPicker() {
   if (isMobileViewport()) {
     const open = ui.mobileView !== 'emoji';
@@ -350,7 +357,11 @@ function toggleEmojiPicker() {
       state.settings.emojiZone.open = open;
       if (open) state.settings.inbox.open = true;
     });
-    if (open) renderEmojiGrid();
+    if (open) {
+      resetEmojiToRecent();
+      renderEmojiCats();
+      renderEmojiGrid();
+    }
     return;
   }
   let opening = false;
@@ -360,7 +371,11 @@ function toggleEmojiPicker() {
     opening = zone.open;
     if (zone.open) closeSameSideZones(state, 'emojiZone');
   });
-  if (opening) renderEmojiGrid();
+  if (opening) {
+    resetEmojiToRecent();
+    renderEmojiCats();
+    renderEmojiGrid();
+  }
 }
 
 function closeEmojiPicker() {
@@ -437,6 +452,11 @@ function setMobileView(view) {
   if (!['servers', 'chat', 'users', 'emoji'].includes(view)) return;
   ui.mobileView = view;
   const emojiOpen = view === 'emoji';
+  if (emojiOpen) {
+    resetEmojiToRecent();
+    renderEmojiCats();
+    renderEmojiGrid();
+  }
   if (getState().settings.emojiZone.open !== emojiOpen) {
     updateState((st) => {
       st.settings.emojiZone.open = emojiOpen;
@@ -1788,8 +1808,19 @@ function cacheElements() {
   els.toastContainer = $('toast-container');
 }
 
+function handleContextMenu(event) {
+  const target = event.target;
+  if (!(target instanceof Element)) return;
+  if (!target.closest('[data-emoji-cat]')) return;
+  event.preventDefault();
+  resetEmojiToRecent();
+  renderEmojiCats();
+  renderEmojiGrid();
+}
+
 function bindEvents() {
   document.addEventListener('click', handleClick);
+  document.addEventListener('contextmenu', handleContextMenu);
 
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && (isEmojiZoneVisible() || getState().settings.emojiZone.open)) {

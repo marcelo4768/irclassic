@@ -1113,10 +1113,12 @@ a:hover {
 
 .emoji-cats {
   flex: 0 0 auto;
-  display: flex;
-  gap: 4px;
-  overflow-x: auto;
-  padding: 8px 10px;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+  justify-items: center;
+  padding: 10px 12px;
+  overflow: visible;
   border-top: 1px solid var(--border);
   background: var(--panel-2);
 }
