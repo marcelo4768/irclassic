@@ -19,6 +19,7 @@ Proyecto actual: `IRClassic` (fork personalizado del cliente IRC Halloy, ubicado
 
 ### Releases automatizadas
 - Al actualizar el repositorio y publicar releases, hacer push a la rama principal (`main`; si el remoto usa `master` como rama principal y `main` está desconectada, subir a `origin master` sin forzar ni destruir `main`) y crear/subir el siguiente tag correlativo `v*` incrementando la versión patch sobre el último tag existente (por ejemplo `v1.0.2` → `v1.0.3`) para disparar el workflow de Release en GitHub Actions.
+- El job de macOS (`macos-15` / `aarch64-apple-darwin`) debe estar separado de `Create Release` (o tener `continue-on-error: true`) para que una falta temporal de capacidad del runner macOS arm64 no bloquee la publicación de los artefactos disponibles de Linux y Windows. La Release debe descargar y publicar solo los artefactos existentes (por ejemplo con glob `artifacts/*`), permitiendo reintentar posteriormente solo macOS con `Re-run failed jobs`.
 
 ## Reglas estrictas para ejecutar cada tarea
 1. Trabaja siempre dentro de `~/Documentos/irclassic` y lee primero los archivos completos relevantes en `src/`, `data/` o `irc/` (por ejemplo `src/main.rs`, `src/screen/dashboard.rs`, `src/buffer/scroll_view.rs`, `src/buffer/message_view.rs`, `src/buffer/input_view.rs`, `src/buffer/right_panel.rs`, `MIS_CAMBIOS.md`) antes de modificar nada para respetar los tipos, lifetimes, mensajes (`Message`) y la arquitectura actual de la aplicación.
