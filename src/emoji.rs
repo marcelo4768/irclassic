@@ -150,22 +150,6 @@ pub fn emojis_by_category(category: Category) -> Vec<&'static emojis::Emoji> {
     }
 }
 
-#[allow(dead_code)]
-pub fn category_for_emoji(emoji_str: &str) -> Option<Category> {
-    let e = emojis::get(emoji_str)?;
-    match e.group() {
-        emojis::Group::SmileysAndEmotion => Some(Category::Smileys),
-        emojis::Group::PeopleAndBody => Some(Category::People),
-        emojis::Group::AnimalsAndNature => Some(Category::Animals),
-        emojis::Group::FoodAndDrink => Some(Category::Food),
-        emojis::Group::TravelAndPlaces => Some(Category::Travel),
-        emojis::Group::Activities => Some(Category::Activities),
-        emojis::Group::Objects => Some(Category::Objects),
-        emojis::Group::Symbols => Some(Category::Symbols),
-        _ => None,
-    }
-}
-
 pub fn emoji_to_emoticon(emoji: &emojis::Emoji) -> &'static str {
     let s = emoji.as_str().trim_end_matches('\u{fe0f}');
     match s {
@@ -353,72 +337,4 @@ pub fn matching_emoticons(query: &str) -> Vec<&'static str> {
     out
 }
 
-#[allow(dead_code)]
-pub fn category_for_emoticon(emoticon: &str) -> Option<Category> {
-    Category::ALL
-        .into_iter()
-        .find(|&cat| emoticons_by_category(cat).contains(&emoticon))
-}
 
-#[allow(dead_code)]
-pub fn transform_terminal_text(text: &str, show_emoticons: bool) -> String {
-    use unicode_segmentation::UnicodeSegmentation;
-
-    let mut out = String::with_capacity(text.len());
-    let mut prev_was_replaced = false;
-
-    for grapheme in text.graphemes(true) {
-        let trimmed = grapheme.trim_end_matches('\u{fe0f}');
-        let matched_emoji =
-            emojis::get(grapheme).or_else(|| emojis::get(trimmed));
-
-        if let Some(emoji) = matched_emoji {
-            if show_emoticons {
-                if !out.is_empty()
-                    && !out.ends_with(char::is_whitespace)
-                    && !prev_was_replaced
-                {
-                    out.push(' ');
-                }
-                out.push_str(emoji_to_emoticon(emoji));
-                prev_was_replaced = true;
-            }
-        } else {
-            if prev_was_replaced
-                && !grapheme.chars().all(char::is_whitespace)
-                && !out.ends_with(char::is_whitespace)
-            {
-                out.push(' ');
-            }
-            out.push_str(grapheme);
-            prev_was_replaced = false;
-        }
-    }
-
-    if !show_emoticons {
-        let mut all_emoticons: Vec<&'static str> = Category::ALL
-            .into_iter()
-            .flat_map(emoticons_by_category)
-            .collect();
-        all_emoticons.sort_by_key(|e| std::cmp::Reverse(e.len()));
-        all_emoticons.dedup();
-
-        let words: Vec<String> = out
-            .split(' ')
-            .filter_map(|token| {
-                let t = token.trim();
-                if t.is_empty() {
-                    return Some(String::new());
-                }
-                if all_emoticons.contains(&t) {
-                    None
-                } else {
-                    Some(token.to_string())
-                }
-            })
-            .collect();
-        return words.join(" ").trim().to_string();
-    }
-
-    out
-}

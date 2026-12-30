@@ -9,7 +9,7 @@ fn server_path() -> String {
 
     let nonce = time::SystemTime::now()
         .duration_since(time::UNIX_EPOCH)
-        .unwrap()
+        .unwrap_or_default()
         .as_secs();
 
     format!("halloy-{nonce}")

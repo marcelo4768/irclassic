@@ -607,13 +607,25 @@ pub fn view<'a>(
         crate::buffer::right_panel::Action::DragWindow,
     ));
 
-    let max_btn = iced::widget::mouse_area(circle_btn(
-        "□",
-        Message::RightPanel(crate::buffer::right_panel::Action::MaximizeWindow),
-    ))
-    .on_right_press(Message::RightPanel(
-        crate::buffer::right_panel::Action::ToggleFullscreenWindow,
-    ));
+    let max_btn: Element<'a, Message> = if sidebar.is_fullscreen {
+        circle_btn(
+            "❐",
+            Message::RightPanel(
+                crate::buffer::right_panel::Action::MaximizeWindow,
+            ),
+        )
+    } else {
+        iced::widget::mouse_area(circle_btn(
+            "□",
+            Message::RightPanel(
+                crate::buffer::right_panel::Action::MaximizeWindow,
+            ),
+        ))
+        .on_right_press(Message::RightPanel(
+            crate::buffer::right_panel::Action::ToggleFullscreenWindow,
+        ))
+        .into()
+    };
 
     let header_row = row![
         drag_area,

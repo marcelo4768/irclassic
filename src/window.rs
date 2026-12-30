@@ -40,18 +40,6 @@ impl Window {
         self.focused = true;
     }
 
-    /// Toggle fullscreen mode. When entering fullscreen, stores the current
-    /// windowed size. When exiting, restores the previous windowed size.
-    pub fn toggle_fullscreen(&mut self) {
-        self.fullscreen = match self.fullscreen {
-            Some(size) => {
-                self.size = size;
-                None
-            }
-            None => Some(self.size),
-        };
-    }
-
     pub fn set_fullscreen(&mut self, is_fullscreen: bool) {
         if is_fullscreen {
             if self.fullscreen.is_none() {
@@ -81,7 +69,7 @@ impl From<Window> for data::Window {
         data::Window {
             position,
             size,
-            fullscreen: window.fullscreen,
+            fullscreen: None,
             maximized: window.maximized,
         }
     }

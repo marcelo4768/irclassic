@@ -241,21 +241,6 @@ pub enum Message {
     WakeChecked(bool, Option<char>),
 }
 
-#[allow(dead_code)]
-#[derive(Debug, Clone, Copy)]
-pub enum Actions {
-    Copy,
-    Paste,
-    Upload,
-}
-
-#[allow(dead_code)]
-impl Actions {
-    fn list() -> Vec<Self> {
-        vec![Self::Copy, Self::Paste, Self::Upload]
-    }
-}
-
 #[derive(Debug, Clone)]
 enum Notice {
     Error(String),
@@ -3305,8 +3290,10 @@ impl State {
                 self.completion.reset();
 
                 if !cache.history.is_empty() {
-                    if let Some(index) = self.selected_history.as_mut() {
-                        if *index == cache.history.len().saturating_sub(1) {
+                    let max_index = cache.history.len().saturating_sub(1);
+                    let next_index = if let Some(index) = self.selected_history {
+                        if index >= max_index {
+                            self.selected_history = Some(max_index);
                             self.input_content.perform(
                                 text_editor::Action::Move(
                                     text_editor::Motion::DocumentStart,
@@ -3316,16 +3303,18 @@ impl State {
                             return (Task::none(), None);
                         }
 
-                        *index += 1;
+                        index + 1
                     } else {
-                        self.selected_history = Some(0);
-                    }
+                        0
+                    };
 
-                    let new_input = cache
-                        .history
-                        .get(self.selected_history.unwrap())
-                        .unwrap()
-                        .clone();
+                    let Some(new_input) =
+                        cache.history.get(next_index).cloned()
+                    else {
+                        self.selected_history = None;
+                        return (Task::none(), None);
+                    };
+                    self.selected_history = Some(next_index);
 
                     let (task, event) = self.on_history_navigation(
                         buffer, clients, storage, config, &new_input, false,
@@ -3359,19 +3348,25 @@ impl State {
 
                 self.completion.reset();
 
-                if let Some(index) = self.selected_history.as_mut() {
-                    if *index == 0 {
+                if let Some(index) = self.selected_history {
+                    if index == 0 {
                         self.selected_history = None;
                         let (task, event) = self.on_history_navigation(
                             buffer, clients, storage, config, "", true,
                         );
                         (Task::batch([task, self.focus()]), event)
-                    } else {
-                        *index -= 1;
-                        let new_input =
-                            cache.history.get(*index).unwrap().clone();
+                    } else if let Some(new_input) =
+                        cache.history.get(index - 1).cloned()
+                    {
+                        self.selected_history = Some(index - 1);
                         let (task, event) = self.on_history_navigation(
                             buffer, clients, storage, config, &new_input, false,
+                        );
+                        (Task::batch([task, self.focus()]), event)
+                    } else {
+                        self.selected_history = None;
+                        let (task, event) = self.on_history_navigation(
+                            buffer, clients, storage, config, "", true,
                         );
                         (Task::batch([task, self.focus()]), event)
                     }
@@ -6064,67 +6059,6 @@ async fn upload_to_imgbb(
 
     if !url.starts_with("http") {
         return Err(format!("URL inválida de ImgBB: {url}"));
-    }
-
-    Ok(url.to_string())
-}
-
-#[allow(dead_code)]
-async fn upload_to_imgur(
-    bytes: Vec<u8>,
-    filename: String,
-    client_id: &str,
-) -> Result<String, String> {
-    let client_id = client_id.trim();
-    if client_id.is_empty() {
-        return Err(
-            "Falta configurar el Client-ID de Imgur en Quick Settings -> Messages"
-                .to_string(),
-        );
-    }
-
-    let part = reqwest::multipart::Part::bytes(bytes).file_name(filename);
-    let form = reqwest::multipart::Form::new()
-        .text("type", "file")
-        .part("image", part);
-
-    let client = reqwest::Client::new();
-    let resp = client
-        .post("https://api.imgur.com/3/image")
-        .header("Authorization", format!("Client-ID {client_id}"))
-        .header("User-Agent", "halloy")
-        .multipart(form)
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-
-    let status = resp.status();
-    let body = resp.text().await.map_err(|e| e.to_string())?;
-    let json: serde_json::Value = serde_json::from_str(&body).map_err(|e| {
-        format!("Respuesta inválida de Imgur ({status}): {e} | {body}")
-    })?;
-
-    let success = json["success"].as_bool().unwrap_or(status.is_success());
-    if !success {
-        let err_msg = json["data"]["error"]
-            .as_str()
-            .or_else(|| json["data"]["error"]["message"].as_str())
-            .unwrap_or(&body);
-        return Err(format!("Error de Imgur ({status}): {err_msg}"));
-    }
-
-    let url = json["data"]["link"]
-        .as_str()
-        .map(str::trim)
-        .ok_or_else(|| format!("Respuesta inesperada de Imgur: {body}"))?;
-
-    if !url.starts_with("http")
-        || url.contains("<html")
-        || url.contains("<!DOCTYPE")
-    {
-        return Err(format!(
-            "Respuesta inválida de Imgur (no es una URL HTTP válida): {url}"
-        ));
     }
 
     Ok(url.to_string())

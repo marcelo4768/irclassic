@@ -388,6 +388,8 @@ impl Halloy {
             .then(|| dashboard::build_terminal_theme(&active_theme));
         font::set(&dashboard::mode_font_config(&config.font));
 
+        let main_window_decorated = window::settings(&config).decorations;
+
         (
             Halloy {
                 version: Version::new(),
@@ -402,7 +404,7 @@ impl Halloy {
                 config,
                 modal,
                 main_window,
-                main_window_decorated: false,
+                main_window_decorated,
                 focused_window: None,
                 pending_logs: vec![],
                 notifications,
@@ -492,6 +494,7 @@ pub enum Message {
     DragResizeWindow(window::Id, iced::window::Direction),
     WindowSettingsSaved(Result<(), window::Error>),
     WindowMaximizeChecked(bool),
+    WindowModeChecked(iced::window::Mode),
     Logging(Vec<logger::Record>),
     OnConnect(Server, client::on_connect::Event),
     UnixSignal(i32),
@@ -534,7 +537,7 @@ impl Halloy {
         let data::Window {
             size,
             position,
-            fullscreen,
+            fullscreen: _,
             maximized,
         } = window_load.unwrap_or_default();
 
@@ -554,35 +557,46 @@ impl Halloy {
         );
 
         let (main_window, open_main_window) = window::open(window::Settings {
-            size: fullscreen.unwrap_or(window_size),
+            size: window_size,
             position: position
                 .map(window::Position::Specific)
                 .unwrap_or_default(),
             min_size: Some(window::MIN_SIZE),
             exit_on_close_request: false,
-            fullscreen: fullscreen.is_some(),
+            fullscreen: false,
             ..window::settings(config)
         });
 
         let (mut halloy, command) =
             Halloy::load_from_state(main_window, config_load, current_mode);
 
-        halloy.main_window.fullscreen = fullscreen;
+        halloy.main_window.fullscreen = None;
         halloy.main_window.maximized = maximized;
         halloy.main_window.windowed_position = position;
         halloy.main_window.windowed_size = size;
         if let Screen::Dashboard(dashboard) = &mut halloy.screen {
-            dashboard.set_fullscreen_state(fullscreen.is_some());
+            dashboard.set_fullscreen_state(false);
         }
 
         let sync_deco_task = halloy.sync_main_window_decorations();
         let open_task = if maximized {
             open_main_window
-                .then(move |_| window::maximize(main_window, true))
+                .then(move |_| {
+                    iced::window::set_mode(
+                        main_window,
+                        iced::window::Mode::Windowed,
+                    )
+                    .chain(window::maximize(main_window, true))
+                })
                 .chain(sync_deco_task)
         } else {
             open_main_window
-                .then(|_| Task::none())
+                .then(move |_| {
+                    iced::window::set_mode(
+                        main_window,
+                        iced::window::Mode::Windowed,
+                    )
+                })
                 .chain(sync_deco_task)
         };
 
@@ -709,6 +723,8 @@ impl Halloy {
                     font::set(&cfg.font);
                 }
                 let saved_window = self.main_window;
+                let saved_decorated = self.main_window_decorated;
+                let saved_focused = self.focused_window;
                 let current_runtime = self.config.runtime;
                 let runtime =
                     updated.as_ref().ok().map(|config| config.runtime);
@@ -719,6 +735,12 @@ impl Halloy {
                     self.current_mode,
                 );
                 halloy.main_window = saved_window;
+                halloy.main_window_decorated = saved_decorated;
+                halloy.focused_window = saved_focused;
+                if let Screen::Dashboard(dashboard) = &mut halloy.screen {
+                    dashboard
+                        .set_fullscreen_state(saved_window.fullscreen.is_some());
+                }
                 *self = halloy;
 
                 let mut tasks = vec![command];
@@ -1533,14 +1555,29 @@ impl Halloy {
                         }
                     }
 
-                    if let Screen::Dashboard(dashboard) = &mut self.screen {
-                        dashboard.sync_fullscreen_state();
+                    if matches!(
+                        event,
+                        window::Event::Opened { .. }
+                            | window::Event::Moved(_)
+                            | window::Event::Resized(_)
+                            | window::Event::Focused
+                    ) {
+                        tasks.push(
+                            iced::window::is_maximized(self.main_window.id)
+                                .map(Message::WindowMaximizeChecked),
+                        );
+                        tasks.push(
+                            iced::window::mode(self.main_window.id)
+                                .map(Message::WindowModeChecked),
+                        );
                     }
 
-                    tasks.push(
-                        iced::window::is_maximized(self.main_window.id)
-                            .map(Message::WindowMaximizeChecked),
-                    );
+                    if matches!(
+                        event,
+                        window::Event::Moved(_) | window::Event::Resized(_)
+                    ) {
+                        tasks.push(self.save_main_window_settings());
+                    }
 
                     if let Some(Screen::Dashboard(dashboard)) =
                         matches!(event, window::Event::Focused)
@@ -1585,8 +1622,31 @@ impl Halloy {
                 return iced::window::drag_resize(id, direction);
             }
             Message::WindowMaximizeChecked(is_maximized) => {
+                let changed = self.main_window.maximized != is_maximized;
                 self.main_window.update_maximize(is_maximized);
-                self.save_main_window_settings()
+                if changed {
+                    self.save_main_window_settings()
+                } else {
+                    Task::none()
+                }
+            }
+            Message::WindowModeChecked(mode) => {
+                let is_fullscreen =
+                    matches!(mode, iced::window::Mode::Fullscreen);
+                let changed =
+                    self.main_window.fullscreen.is_some() != is_fullscreen;
+                self.main_window.set_fullscreen(is_fullscreen);
+                if !is_fullscreen {
+                    self.main_window.fullscreen = None;
+                }
+                if let Screen::Dashboard(dashboard) = &mut self.screen {
+                    dashboard.set_fullscreen_state(is_fullscreen);
+                }
+                if changed {
+                    self.save_main_window_settings()
+                } else {
+                    Task::none()
+                }
             }
             Message::WindowSettingsSaved(result) => {
                 if let Err(err) = result {
@@ -1970,10 +2030,16 @@ impl Halloy {
 
         // Main window.
         if id == self.main_window.id {
+            let is_fullscreen = self.main_window.fullscreen.is_some()
+                || matches!(
+                    &self.screen,
+                    Screen::Dashboard(dashboard) if dashboard.is_fullscreen
+                );
             let show_top_drag_strip = matches!(
                 &self.screen,
                 Screen::Dashboard(_)
-            ) && !terminal_skin;
+            ) && !terminal_skin
+                && !is_fullscreen;
 
             let screen = match &self.screen {
                 Screen::Dashboard(dashboard) => dashboard
@@ -2060,44 +2126,50 @@ impl Halloy {
                 .into()
             };
 
-            let corners_overlay: Element<'_, Message> = Element::new(
-                column![
-                    iced::widget::row![
-                        corner_handle(
-                            iced::window::Direction::NorthWest,
-                            iced::mouse::Interaction::ResizingDiagonallyDown,
-                            16.0,
-                            8.0,
-                        ),
-                        iced::widget::Space::new().width(Length::Fill),
-                        corner_handle(
-                            iced::window::Direction::NorthEast,
-                            iced::mouse::Interaction::ResizingDiagonallyUp,
-                            16.0,
-                            8.0,
-                        ),
-                    ],
-                    iced::widget::Space::new().height(Length::Fill),
-                    iced::widget::row![
-                        corner_handle(
-                            iced::window::Direction::SouthWest,
-                            iced::mouse::Interaction::ResizingDiagonallyUp,
-                            16.0,
-                            16.0,
-                        ),
-                        iced::widget::Space::new().width(Length::Fill),
-                        corner_handle(
-                            iced::window::Direction::SouthEast,
-                            iced::mouse::Interaction::ResizingDiagonallyDown,
-                            16.0,
-                            16.0,
-                        ),
-                    ],
-                ]
-                .width(Length::Fill)
-                .height(Length::Fill),
-            )
-            .map(move |CornerResize(dir)| Message::DragResizeWindow(id, dir));
+            let corners_overlay: Element<'_, Message> = if is_fullscreen
+                || self.main_window.maximized
+            {
+                iced::widget::Space::new().width(0).height(0).into()
+            } else {
+                Element::new(
+                    column![
+                        iced::widget::row![
+                            corner_handle(
+                                iced::window::Direction::NorthWest,
+                                iced::mouse::Interaction::ResizingDiagonallyDown,
+                                16.0,
+                                8.0,
+                            ),
+                            iced::widget::Space::new().width(Length::Fill),
+                            corner_handle(
+                                iced::window::Direction::NorthEast,
+                                iced::mouse::Interaction::ResizingDiagonallyUp,
+                                16.0,
+                                8.0,
+                            ),
+                        ],
+                        iced::widget::Space::new().height(Length::Fill),
+                        iced::widget::row![
+                            corner_handle(
+                                iced::window::Direction::SouthWest,
+                                iced::mouse::Interaction::ResizingDiagonallyUp,
+                                16.0,
+                                16.0,
+                            ),
+                            iced::widget::Space::new().width(Length::Fill),
+                            corner_handle(
+                                iced::window::Direction::SouthEast,
+                                iced::mouse::Interaction::ResizingDiagonallyDown,
+                                16.0,
+                                16.0,
+                            ),
+                        ],
+                    ]
+                    .width(Length::Fill)
+                    .height(Length::Fill),
+                )
+                .map(move |CornerResize(dir)| Message::DragResizeWindow(id, dir))
+            };
 
             let top_drag_strip: Element<'_, Message> = if show_top_drag_strip {
                 #[derive(Clone)]

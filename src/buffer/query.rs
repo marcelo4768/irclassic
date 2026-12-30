@@ -60,17 +60,30 @@ fn terminal_vertical_rule<'a>() -> Element<'a, Message> {
         .into()
 }
 
-fn terminal_window_controls_box<'a>() -> Element<'a, Message> {
+fn terminal_window_controls_box<'a>(is_fullscreen: bool) -> Element<'a, Message> {
     let drag_area = iced::widget::mouse_area(
         Space::new().width(Length::Fill).height(Length::Fixed(59.0)),
     )
     .on_press(Message::RightPanel(super::right_panel::Action::DragWindow));
 
+    let max_btn: Element<'a, Message> = if is_fullscreen {
+        terminal_control("❐", super::right_panel::Action::MaximizeWindow)
+    } else {
+        iced::widget::mouse_area(terminal_control(
+            "□",
+            super::right_panel::Action::MaximizeWindow,
+        ))
+        .on_right_press(Message::RightPanel(
+            super::right_panel::Action::ToggleFullscreenWindow,
+        ))
+        .into()
+    };
+
     container(
         row![
             drag_area,
             terminal_control("─", super::right_panel::Action::MinimizeWindow),
-            terminal_control("□", super::right_panel::Action::MaximizeWindow),
+            max_btn,
             terminal_control("✕", super::right_panel::Action::CloseWindow),
         ]
         .spacing(12)
@@ -602,7 +615,10 @@ pub fn view<'a>(
 
         let make_controls_area = || -> Element<'a, Message> {
             if buttons_visible {
-                stack![drag_box(), terminal_window_controls_box()]
+                stack![
+                    drag_box(),
+                    terminal_window_controls_box(sidebar.is_fullscreen)
+                ]
                     .width(Length::Fill)
                     .height(Length::Fixed(59.0))
                     .into()

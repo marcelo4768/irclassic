@@ -1959,8 +1959,8 @@ pub fn view<'a>(
                 .align_x(Alignment::Center)
                 .align_y(Alignment::Center),
         )
-        .width(WINDOW_CONTROL_SIZE)
-        .height(WINDOW_CONTROL_SIZE)
+        .width(Length::Fixed(WINDOW_CONTROL_SIZE))
+        .height(Length::Fixed(WINDOW_CONTROL_SIZE))
         .padding(0)
         .style(move |_theme: &Theme, status| {
             let highlighted = matches!(
@@ -1971,7 +1971,7 @@ pub fn view<'a>(
                 background: Some(Color::TRANSPARENT.into()),
                 text_color: WINDOW_TEXT_PRIMARY,
                 border: Border {
-                    radius: 28.0.into(),
+                    radius: (WINDOW_CONTROL_SIZE / 2.0).into(),
                     width: 1.0,
                     color: if highlighted {
                         Color::WHITE
@@ -2061,17 +2061,16 @@ pub fn view<'a>(
                                 mouse::Button::Left,
                             ),
                         ) => {
-                            if let Some((pressed, _)) =
-                                pressed_at.take()
-                                && pressed.elapsed() < HOLD_DURATION
-                            {
-                                shell.publish(Action::MinimizeHoldCancel);
-                                if cursor.is_over(layout.bounds()) {
-                                    shell.publish(Action::MinimizeWindow);
+                            if let Some((pressed, _)) = pressed_at.take() {
+                                if pressed.elapsed() < HOLD_DURATION {
+                                    shell.publish(Action::MinimizeHoldCancel);
+                                    if cursor.is_over(layout.bounds()) {
+                                        shell.publish(Action::MinimizeWindow);
+                                    }
                                 }
+                                shell.capture_event();
+                                return;
                             }
-                            shell.capture_event();
-                            return;
                         }
                         _ => {}
                     }
@@ -2097,11 +2096,18 @@ pub fn view<'a>(
         Action::MaximizeWindow,
     );
     let max_btn: Element<'a, Action> = if sidebar.is_fullscreen {
-        max_btn_base
-    } else {
-        mouse_area(max_btn_base)
-            .on_right_press(Action::ToggleFullscreenWindow)
+        container(max_btn_base)
+            .width(Length::Fixed(WINDOW_CONTROL_SIZE))
+            .height(Length::Fixed(WINDOW_CONTROL_SIZE))
             .into()
+    } else {
+        container(
+            mouse_area(max_btn_base)
+                .on_right_press(Action::ToggleFullscreenWindow),
+        )
+        .width(Length::Fixed(WINDOW_CONTROL_SIZE))
+        .height(Length::Fixed(WINDOW_CONTROL_SIZE))
+        .into()
     };
 
     let is_empty_header = matches!(context, ActiveContext::Empty);
@@ -2155,18 +2161,32 @@ pub fn view<'a>(
 
     let buttons_side = crate::screen::dashboard::load_buttons_side();
     let header_row = if is_empty_header {
-        row![
-            lang_btn,
-            drag_area,
-            make_minimize_btn(),
-            max_btn,
-            circle_btn(
-                WindowControlIcon::Close,
-                WINDOW_TEXT_PRIMARY,
-                20.0,
-                Action::CloseWindow,
-            ),
-        ]
+        match buttons_side {
+            crate::screen::dashboard::ButtonsSide::Right => row![
+                lang_btn,
+                drag_area,
+                make_minimize_btn(),
+                max_btn,
+                circle_btn(
+                    WindowControlIcon::Close,
+                    WINDOW_TEXT_PRIMARY,
+                    20.0,
+                    Action::CloseWindow,
+                ),
+            ],
+            crate::screen::dashboard::ButtonsSide::Left => row![
+                circle_btn(
+                    WindowControlIcon::Close,
+                    WINDOW_TEXT_PRIMARY,
+                    20.0,
+                    Action::CloseWindow,
+                ),
+                max_btn,
+                make_minimize_btn(),
+                drag_area,
+                lang_btn,
+            ],
+        }
     } else {
         match buttons_side {
             crate::screen::dashboard::ButtonsSide::Right => row![
@@ -2200,9 +2220,11 @@ pub fn view<'a>(
     let graphical_buttons_mode =
         crate::screen::dashboard::load_graphical_buttons_mode();
 
+    let header_height =
+        panel_search_box_height(config).max(WINDOW_CONTROL_SIZE);
     let raw_header: Element<'a, Action> = container(header_row)
         .width(Length::Fill)
-        .height(Length::Fixed(panel_search_box_height(config)))
+        .height(Length::Fixed(header_height))
         .padding(padding::horizontal(10))
         .align_y(Alignment::Center)
         .style(move |_theme: &Theme| container::Style {
@@ -2237,15 +2259,25 @@ pub fn view<'a>(
                      renderer: &crate::widget::Renderer,
                      shell: &mut iced::advanced::Shell<'_, Action>,
                      viewport: &iced::Rectangle| {
-                        if let iced::Event::Mouse(
-                            iced::mouse::Event::CursorMoved { .. },
-                        ) = event
-                        {
-                            let now_over = cursor.is_over(layout.bounds());
-                            if *hovered != now_over {
-                                *hovered = now_over;
-                                shell.request_redraw();
+                        match event {
+                            iced::Event::Mouse(
+                                iced::mouse::Event::CursorMoved { .. },
+                            ) => {
+                                let now_over = cursor.is_over(layout.bounds());
+                                if *hovered != now_over {
+                                    *hovered = now_over;
+                                    shell.request_redraw();
+                                }
                             }
+                            iced::Event::Mouse(
+                                iced::mouse::Event::CursorLeft,
+                            ) => {
+                                if *hovered {
+                                    *hovered = false;
+                                    shell.request_redraw();
+                                }
+                            }
+                            _ => {}
                         }
                         if *hovered {
                             inner.as_widget_mut().update(
@@ -2306,13 +2338,17 @@ pub fn view<'a>(
                     .right(8),
             ),
         };
-        let h_align = match context {
-            ActiveContext::Empty => Alignment::End,
-            _ => h_align,
+        let min_header_width = if is_empty_header {
+            // 3 window buttons + lang button + 4 gaps + raw_header horizontal padding + outer horizontal padding + drag space
+            WINDOW_CONTROL_SIZE * 3.0 + 32.0 + 40.0 + 20.0 + 16.0 + 16.0
+        } else {
+            // 3 window buttons + 3 gaps + raw_header horizontal padding + outer horizontal padding + drag space
+            WINDOW_CONTROL_SIZE * 3.0 + 30.0 + 20.0 + 16.0 + 16.0
         };
+        let header_width = (base_width + 16.0).max(min_header_width);
         return container(
             container(header_box)
-                .width(Length::Fixed(base_width + 16.0))
+                .width(Length::Fixed(header_width))
                 .height(Length::Shrink)
                 .padding(pad),
         )

@@ -627,8 +627,6 @@ pub fn view<'a>(
     .push(
         container(header_only)
             .width(Length::Fill)
-            .padding(padding::top(8).right(8))
-            .align_x(alignment::Horizontal::Right)
             .align_y(alignment::Vertical::Top),
     )
     .width(Length::Fill)

@@ -207,16 +207,6 @@ enabled = false
 enabled = false
 "##;
 
-#[allow(dead_code)]
-const DEFAULT_SERVERS_CONFIG: &str = r##"
-[servers.Libera]
-server = "irc.libera.chat"
-port = 6697
-use_tls = true
-nickname = "User"
-channels = ["#libera"]
-"##;
-
 fn merge_toml_tables(base: &mut toml::Table, overlay: toml::Table) {
     for (key, value) in overlay {
         match (base.get_mut(&key), value) {

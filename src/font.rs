@@ -138,63 +138,6 @@ pub fn set(config: &config::Font) {
     WIDTHS.with_borrow_mut(|w| w.clear());
 }
 
-/// Force every text role to the platform monospace family. Used by the
-/// terminal skin; restore the configured font with [`set`] afterwards.
-#[allow(dead_code)]
-pub fn set_monospace() {
-    let mono = font::Font::MONOSPACE;
-
-    PRIMARY.set(
-        mono,
-        font::Stretch::Normal,
-        font::Weight::Normal,
-        font::Weight::Bold,
-    );
-    PRIMARY_BOLD.set(
-        mono,
-        font::Stretch::Normal,
-        font::Weight::Normal,
-        font::Weight::Bold,
-    );
-    PRIMARY_ITALICS.set(
-        mono,
-        font::Stretch::Normal,
-        font::Weight::Normal,
-        font::Weight::Bold,
-    );
-    PRIMARY_BOLD_ITALICS.set(
-        mono,
-        font::Stretch::Normal,
-        font::Weight::Normal,
-        font::Weight::Bold,
-    );
-    CODE.set(
-        mono,
-        font::Stretch::Normal,
-        font::Weight::Normal,
-        font::Weight::Bold,
-    );
-    CODE_BOLD.set(
-        mono,
-        font::Stretch::Normal,
-        font::Weight::Normal,
-        font::Weight::Bold,
-    );
-    CODE_ITALICS.set(
-        mono,
-        font::Stretch::Normal,
-        font::Weight::Normal,
-        font::Weight::Bold,
-    );
-    CODE_BOLD_ITALICS.set(
-        mono,
-        font::Stretch::Normal,
-        font::Weight::Normal,
-        font::Weight::Bold,
-    );
-    WIDTHS.with_borrow_mut(|w| w.clear());
-}
-
 pub fn load() -> Vec<Cow<'static, [u8]>> {
     vec![
         include_bytes!("../fonts/Cantarell-Regular.ttf")

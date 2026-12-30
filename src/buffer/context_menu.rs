@@ -1733,10 +1733,12 @@ pub fn user_avatar<'a>(
 
     metadata::avatar_url(user, registry, size).map(|url| {
         match previews.get(&url) {
-            Some(preview::State::Loaded(preview))
-                if preview.image().is_some() =>
-            {
-                UserAvatar::Loaded(preview.image().unwrap())
+            Some(preview::State::Loaded(preview)) => {
+                if let Some(image) = preview.image() {
+                    UserAvatar::Loaded(image)
+                } else {
+                    UserAvatar::Pending
+                }
             }
             _ => UserAvatar::Pending,
         }

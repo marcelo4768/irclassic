@@ -290,15 +290,6 @@ fn save_chat_border_line(enabled: bool) {
     let _ = std::fs::write(path, if enabled { "1" } else { "0" });
 }
 
-#[allow(dead_code)]
-pub fn load_wallpaper_tab_label() -> &'static str {
-    match load_wallpaper_mode() {
-        WallpaperMode::Image(_, _) => "Imagen",
-        WallpaperMode::Color(_, _) => "Color",
-        _ => "Off",
-    }
-}
-
 pub fn load_active_theme_label() -> &'static str {
     let (bg, bubble, accent) = load_custom_theme_hexes();
     match (
@@ -401,14 +392,6 @@ pub fn apply_wallpaper_color_override(base: &Theme) -> Theme {
         ));
     }
     base.clone()
-}
-
-#[allow(dead_code)]
-pub fn load_buttons_auto_hide() -> bool {
-    let path = mode_data_file("buttons_auto_hide.txt");
-    std::fs::read_to_string(path)
-        .ok()
-        .is_some_and(|s| s.trim() == "1")
 }
 
 fn save_buttons_auto_hide(enabled: bool) {
@@ -1117,15 +1100,6 @@ static RIGHT_SUBVIEW_OPEN: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 pub fn is_right_subview_open() -> bool {
     RIGHT_SUBVIEW_OPEN.load(std::sync::atomic::Ordering::Relaxed)
-}
-
-#[allow(dead_code)]
-pub fn display_theme(base: &Theme) -> Theme {
-    if terminal_skin_enabled() {
-        build_terminal_theme(base)
-    } else {
-        base.clone()
-    }
 }
 
 fn build_three_color_theme(
@@ -11602,51 +11576,6 @@ pub fn load_imgur_client_id() -> String {
         .unwrap_or_default()
 }
 
-#[allow(dead_code)]
-pub fn load_openrouter_api_key() -> String {
-    load_api_key_file("openrouter_api_key.txt", "OPENROUTER_API_KEY")
-}
-
-#[allow(dead_code)]
-pub fn save_openrouter_api_key(key: &str) {
-    save_api_key_file("openrouter_api_key.txt", key);
-}
-
-#[allow(dead_code)]
-pub fn load_groq_api_key() -> String {
-    load_api_key_file("groq_api_key.txt", "GROQ_API_KEY")
-}
-
-#[allow(dead_code)]
-pub fn save_groq_api_key(key: &str) {
-    save_api_key_file("groq_api_key.txt", key);
-}
-
-#[allow(dead_code)]
-fn load_api_key_file(file_name: &str, env_var: &str) -> String {
-    let path = mode_data_file(file_name);
-    std::fs::read_to_string(path)
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .or_else(|| {
-            std::env::var(env_var)
-                .ok()
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-        })
-        .unwrap_or_default()
-}
-
-#[allow(dead_code)]
-fn save_api_key_file(file_name: &str, key: &str) {
-    let path = mode_data_file(file_name);
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let _ = std::fs::write(path, key.trim());
-}
-
 fn filter_unique_regular_families(families: Vec<String>) -> Vec<String> {
     let excluded_tokens = [
         "bold",
@@ -13953,46 +13882,6 @@ fn save_notificaciones_mode(mode: NotificacionesMode) {
         NotificacionesMode::Pv => "pv",
     };
     let _ = std::fs::write(path, code);
-}
-
-#[allow(dead_code)]
-pub fn notificaciones_enabled() -> bool {
-    load_notificaciones_mode() == NotificacionesMode::On
-}
-
-#[allow(dead_code)]
-pub fn is_server_messages_enabled_in_config() -> bool {
-    let path = Config::path();
-    let Ok(content) = std::fs::read_to_string(path) else {
-        return false;
-    };
-    let sections = [
-        "[buffer.server_messages.join]",
-        "[buffer.server_messages.part]",
-        "[buffer.server_messages.quit]",
-        "[buffer.server_messages.kick]",
-        "[buffer.server_messages.change_host]",
-        "[buffer.server_messages.change_mode]",
-        "[buffer.server_messages.change_nick]",
-        "[buffer.server_messages.wallops]",
-    ];
-
-    let mut in_target = false;
-    for line in content.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with('[') && trimmed.ends_with(']') {
-            in_target = sections.contains(&trimmed);
-            continue;
-        }
-        if in_target
-            && let Some(rest) = trimmed.strip_prefix("enabled")
-            && let Some(val) = rest.trim_start().strip_prefix('=')
-            && val.trim() == "true"
-        {
-            return true;
-        }
-    }
-    false
 }
 
 fn set_server_messages_enabled_in_config(enabled: bool) -> std::io::Result<()> {

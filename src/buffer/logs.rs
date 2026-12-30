@@ -135,9 +135,13 @@ pub fn view<'a>(
     )
     .on_press(Message::DragWindow);
 
-    let max_btn =
+    let max_btn: Element<'a, Message> = if sidebar.is_fullscreen {
+        circle_btn("❐", Message::MaximizeWindow)
+    } else {
         iced::widget::mouse_area(circle_btn("□", Message::MaximizeWindow))
-            .on_right_press(Message::ToggleFullscreenWindow);
+            .on_right_press(Message::ToggleFullscreenWindow)
+            .into()
+    };
 
     let header_row = row![
         drag_area,
