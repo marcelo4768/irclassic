@@ -22,6 +22,8 @@ jobs:
             os: ubuntu-latest
           - target: windows
             os: windows-latest
+          # Official GitHub Actions Apple Silicon runner label.
+          # Never use macos-14-arm64-us-default or Intel/universal runners.
           - target: macos-aarch64
             os: macos-14
 
