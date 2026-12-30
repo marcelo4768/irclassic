@@ -126,6 +126,7 @@ pub enum Event {
 #[derive(Clone)]
 pub struct Sidebar {
     pub hidden: bool,
+    pub is_fullscreen: bool,
     pub has_unread_pm: bool,
     pub unread_buffers: hashbrown::HashSet<history::Kind>,
     pub highlight_buffers: hashbrown::HashSet<history::Kind>,
@@ -144,6 +145,7 @@ impl Sidebar {
         (
             Self {
                 hidden,
+                is_fullscreen: false,
                 has_unread_pm: false,
                 unread_buffers: hashbrown::HashSet::new(),
                 highlight_buffers: hashbrown::HashSet::new(),

@@ -571,6 +571,10 @@ impl Halloy {
         halloy.main_window.maximized = maximized;
         halloy.main_window.windowed_position = position;
         halloy.main_window.windowed_size = size;
+        if let Screen::Dashboard(dashboard) = &mut halloy.screen {
+            dashboard.is_fullscreen = fullscreen.is_some();
+            dashboard.side_menu.is_fullscreen = fullscreen.is_some();
+        }
 
         let sync_deco_task = halloy.sync_main_window_decorations();
         let open_task = if maximized {
@@ -780,7 +784,11 @@ impl Halloy {
 
                 let event_task = match event {
                     Some(dashboard::Event::ToggleFullscreen) => {
-                        self.main_window.toggle_fullscreen();
+                        let is_fullscreen = matches!(
+                            &self.screen,
+                            Screen::Dashboard(dashboard) if dashboard.is_fullscreen
+                        );
+                        self.main_window.set_fullscreen(is_fullscreen);
                         self.save_main_window_settings()
                     }
                     Some(dashboard::Event::ConfigReloaded(config)) => {
@@ -2108,10 +2116,13 @@ impl Halloy {
                 iced::widget::Space::new().width(0).height(0).into()
             };
 
+            // Keep drag/resize overlays below the app content so window
+            // controls always receive clicks first; empty areas still fall
+            // through to these interactive zones.
             let content = iced::widget::stack![
-                content,
                 top_drag_strip,
-                corners_overlay
+                corners_overlay,
+                content
             ]
             .width(Length::Fill)
             .height(Length::Fill);
@@ -2528,6 +2539,9 @@ impl Halloy {
             self.storage
                 .mark_as_read_on_exit(buffers_context, &self.config);
         }
+
+        exit_tasks.push(iced::window::close(self.main_window.id));
+        exit_tasks.push(iced::exit());
 
         Task::batch(exit_tasks)
     }

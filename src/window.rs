@@ -52,6 +52,16 @@ impl Window {
         };
     }
 
+    pub fn set_fullscreen(&mut self, is_fullscreen: bool) {
+        if is_fullscreen {
+            if self.fullscreen.is_none() {
+                self.fullscreen = Some(self.size);
+            }
+        } else if let Some(size) = self.fullscreen.take() {
+            self.size = size;
+        }
+    }
+
     pub fn update_maximize(&mut self, is_maximized: bool) {
         self.maximized = is_maximized;
         if !is_maximized {
@@ -77,6 +87,7 @@ impl From<Window> for data::Window {
     }
 }
 
+#[allow(dead_code)]
 pub fn toggle_fullscreen<Message: 'static + Send>() -> Task<Message> {
     iced::window::latest().and_then(move |window| {
         iced::window::mode(window).then(move |mode| {

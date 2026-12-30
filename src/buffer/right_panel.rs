@@ -144,12 +144,14 @@ const WINDOW_TEXT_SECONDARY: Color = Color::from_rgb8(0x9a, 0xa3, 0xb2);
 
 const WINDOW_ICON_MINIMIZE: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><path d="M5 12H19" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
 const WINDOW_ICON_MAXIMIZE: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><rect x="5" y="5" width="14" height="14" rx="2" stroke="#000000" stroke-width="2" stroke-linejoin="round"/></svg>"##;
+const WINDOW_ICON_RESTORE: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><rect x="8" y="4" width="11" height="11" rx="2" stroke="#000000" stroke-width="2" stroke-linejoin="round"/><rect x="5" y="9" width="11" height="11" rx="2" stroke="#000000" stroke-width="2" stroke-linejoin="round"/></svg>"##;
 const WINDOW_ICON_CLOSE: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><path d="M6 6L18 18M18 6L6 18" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
 
 #[derive(Debug, Clone, Copy)]
 enum WindowControlIcon {
     Minimize,
     Maximize,
+    Restore,
     Close,
 }
 
@@ -161,6 +163,7 @@ fn window_control_icon<'a, Message: 'a>(
     let bytes = match icon {
         WindowControlIcon::Minimize => WINDOW_ICON_MINIMIZE,
         WindowControlIcon::Maximize => WINDOW_ICON_MAXIMIZE,
+        WindowControlIcon::Restore => WINDOW_ICON_RESTORE,
         WindowControlIcon::Close => WINDOW_ICON_CLOSE,
     };
 
@@ -2082,13 +2085,24 @@ pub fn view<'a>(
             .into()
     };
 
-    let max_btn = mouse_area(circle_btn(
-        WindowControlIcon::Maximize,
+    let max_icon = if sidebar.is_fullscreen {
+        WindowControlIcon::Restore
+    } else {
+        WindowControlIcon::Maximize
+    };
+    let max_btn_base = circle_btn(
+        max_icon,
         WINDOW_TEXT_SECONDARY,
         18.0,
         Action::MaximizeWindow,
-    ))
-    .on_right_press(Action::ToggleFullscreenWindow);
+    );
+    let max_btn: Element<'a, Action> = if sidebar.is_fullscreen {
+        max_btn_base
+    } else {
+        mouse_area(max_btn_base)
+            .on_right_press(Action::ToggleFullscreenWindow)
+            .into()
+    };
 
     let is_empty_header = matches!(context, ActiveContext::Empty);
     let lang_label = match crate::screen::dashboard::load_app_lang() {

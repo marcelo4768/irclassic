@@ -2210,7 +2210,7 @@ pub struct Dashboard {
     buffer_history: VecDeque<buffer::Upstream>,
     font_picker_families: Option<Vec<String>>,
     font_picker_prev: Option<(String, u8, String)>,
-    is_fullscreen: bool,
+    pub is_fullscreen: bool,
     show_recents_bar: bool,
     imgur_client_id_input: String,
     pub wallpaper_mode: WallpaperMode,
@@ -3968,9 +3968,17 @@ impl Dashboard {
                         );
                     }
                     ToggleFullscreen => {
-                        self.is_fullscreen = !self.is_fullscreen;
+                        let is_fullscreen = !self.is_fullscreen;
+                        self.set_fullscreen_state(is_fullscreen);
                         return (
-                            window::toggle_fullscreen(),
+                            iced::window::set_mode(
+                                self.main_window(),
+                                if is_fullscreen {
+                                    iced::window::Mode::Fullscreen
+                                } else {
+                                    iced::window::Mode::Windowed
+                                },
+                            ),
                             Some(Event::ToggleFullscreen),
                         );
                     }
@@ -5916,7 +5924,7 @@ impl Dashboard {
             }
             Message::RightSubviewMaximizeWindow => {
                 if self.is_fullscreen {
-                    self.is_fullscreen = false;
+                    self.set_fullscreen_state(false);
                     return (
                         iced::window::set_mode(
                             self.main_window(),
@@ -5934,9 +5942,12 @@ impl Dashboard {
                 if self.is_fullscreen {
                     return (Task::none(), None);
                 }
-                self.is_fullscreen = true;
+                self.set_fullscreen_state(true);
                 return (
-                    window::toggle_fullscreen(),
+                    iced::window::set_mode(
+                        self.main_window(),
+                        iced::window::Mode::Fullscreen,
+                    ),
                     Some(Event::ToggleFullscreen),
                 );
             }
@@ -7611,7 +7622,7 @@ impl Dashboard {
             }
             buffer::Event::MaximizeWindow => {
                 if self.is_fullscreen && window == self.main_window() {
-                    self.is_fullscreen = false;
+                    self.set_fullscreen_state(false);
                     return (
                         iced::window::set_mode(
                             window,
@@ -7627,9 +7638,12 @@ impl Dashboard {
                     return (Task::none(), None);
                 }
                 if window == self.main_window() {
-                    self.is_fullscreen = true;
+                    self.set_fullscreen_state(true);
                     return (
-                        window::toggle_fullscreen(),
+                        iced::window::set_mode(
+                            window,
+                            iced::window::Mode::Fullscreen,
+                        ),
                         Some(Event::ToggleFullscreen),
                     );
                 }
@@ -8244,7 +8258,19 @@ impl Dashboard {
                     (Task::none(), Some(Event::Exit))
                 }
                 command_bar::Application::ToggleFullscreen => {
-                    (window::toggle_fullscreen(), Some(Event::ToggleFullscreen))
+                    let is_fullscreen = !self.is_fullscreen;
+                    self.set_fullscreen_state(is_fullscreen);
+                    (
+                        iced::window::set_mode(
+                            self.main_window(),
+                            if is_fullscreen {
+                                iced::window::Mode::Fullscreen
+                            } else {
+                                iced::window::Mode::Windowed
+                            },
+                        ),
+                        Some(Event::ToggleFullscreen),
+                    )
                 }
                 command_bar::Application::ToggleSidebarVisibility => {
                     self.toggle_sidebar();
@@ -9516,6 +9542,11 @@ impl Dashboard {
     fn toggle_sidebar(&mut self) {
         self.side_menu.toggle_visibility();
         self.last_changed = Some(Instant::now());
+    }
+
+    fn set_fullscreen_state(&mut self, is_fullscreen: bool) {
+        self.is_fullscreen = is_fullscreen;
+        self.side_menu.is_fullscreen = is_fullscreen;
     }
 
     fn toggle_sidebar_visibility(&mut self) -> Task<Message> {
@@ -11860,7 +11891,7 @@ impl Dashboard {
         .on_press(RightSubviewMsg::DragWindow);
 
         let max_btn: Element<'a, RightSubviewMsg> = if self.is_fullscreen {
-            circle_btn("□", RightSubviewMsg::MaximizeWindow)
+            circle_btn("❐", RightSubviewMsg::MaximizeWindow)
         } else {
             iced::widget::mouse_area(circle_btn(
                 "□",
