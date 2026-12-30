@@ -58,6 +58,7 @@ pub enum Event {
     ToggleFullscreenWindow,
     CloseWindow,
     DragWindow,
+    ResizeRightPanel(f32),
     PanelSetting(crate::buffer::right_panel::PanelSetting),
     SaveAndReloadConfig,
 }
@@ -246,6 +247,9 @@ impl Empty {
                 }
                 super::right_panel::Action::DragWindow => {
                     (Task::none(), Some(Event::DragWindow))
+                }
+                super::right_panel::Action::ResizeRightPanel(width) => {
+                    (Task::none(), Some(Event::ResizeRightPanel(width)))
                 }
                 super::right_panel::Action::ContextMenu(_)
                 | super::right_panel::Action::SelectEmojiCategory(_)
@@ -523,13 +527,7 @@ pub fn view<'a>(
         != super::right_panel::Mode::AddServer
         && clients.is_empty())
     .then(|| {
-        let panel_w = config
-            .buffer
-            .channel
-            .nicklist
-            .width
-            .unwrap_or(228.0)
-            .max(228.0);
+        let panel_w = sidebar.effective_right_panel_width(config);
         let line_skin = crate::screen::dashboard::line_skin_enabled();
         let btn_plus = button(
             container(
@@ -542,7 +540,7 @@ pub fn view<'a>(
             .align_x(alignment::Horizontal::Center)
             .align_y(alignment::Vertical::Center),
         )
-        .width(Length::Fixed(((panel_w - 8.0) / 3.0).max(28.0)))
+        .width(Length::Fixed(((panel_w - 8.0) / 3.0).max(1.0)))
         .padding(0)
         .style(move |theme: &Theme, status| {
             let base = crate::theme::container::buffer_text_input(theme);

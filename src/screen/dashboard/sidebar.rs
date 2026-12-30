@@ -11,7 +11,6 @@ use data::{
     Image, Version, buffer, file_transfer, isupport, server, server_icon,
     target,
 };
-use iced::Length::Shrink;
 use iced::widget::text::{Ellipsis, LineHeight, Wrapping};
 use iced::widget::{
     Column, Row, Scrollable, Space, button, column, container, mouse_area,
@@ -25,7 +24,7 @@ use itertools::Either;
 use super::{Focus, Panes, Server};
 use crate::buffer::typing;
 use crate::widget::text_color_svg::TextColorSvg;
-use crate::widget::{Element, TextExt, context_menu, double_pass, image, text};
+use crate::widget::{Element, TextExt, context_menu, image, text};
 use crate::{Theme, font, icon, platform_specific, theme, window};
 
 mod collapse;
@@ -77,6 +76,7 @@ pub enum Message {
     ToggleFooterBtn0Alt,
     ToggleFooterBtn1Alt,
     ToggleFooterBtn2Alt,
+    ResizeSidebar(f32),
 }
 
 #[derive(Debug, Clone)]
@@ -133,6 +133,8 @@ pub struct Sidebar {
     pub footer_btn0_alt: bool,
     pub footer_btn1_alt: bool,
     pub footer_btn2_alt: bool,
+    session_sidebar_width: Option<f32>,
+    session_right_panel_width: Option<f32>,
     collapse: collapse::State,
     system_information: Option<iced::system::Information>,
 }
@@ -149,6 +151,8 @@ impl Sidebar {
                 footer_btn0_alt: false,
                 footer_btn1_alt: false,
                 footer_btn2_alt: false,
+                session_sidebar_width: None,
+                session_right_panel_width: None,
                 collapse: collapse::State::default(),
                 system_information: None,
             },
@@ -474,11 +478,33 @@ impl Sidebar {
         }
     }
 
+    pub fn effective_sidebar_width(&self, config: &Config) -> f32 {
+        let base = crate::buffer::right_panel::base_panel_width(config);
+        self.session_sidebar_width
+            .unwrap_or(base)
+            .clamp(base * 0.5, base * 1.5)
+    }
+
+    pub fn effective_right_panel_width(&self, config: &Config) -> f32 {
+        let base = crate::buffer::right_panel::base_panel_width(config);
+        self.session_right_panel_width
+            .unwrap_or(base)
+            .clamp(base * 0.5, base * 1.5)
+    }
+
+    pub fn set_right_panel_width(&mut self, width: f32) {
+        self.session_right_panel_width = Some(width);
+    }
+
     pub fn update(
         &mut self,
         message: Message,
     ) -> (Task<Message>, Option<Event>) {
         match message {
+            Message::ResizeSidebar(width) => {
+                self.session_sidebar_width = Some(width);
+                (Task::none(), None)
+            }
             Message::OpenFontPicker => {
                 (Task::none(), Some(Event::OpenFontPicker))
             }
@@ -1014,7 +1040,7 @@ impl Sidebar {
                 btn2_active,
             ),
         ]
-        .spacing(8)
+        .spacing(4)
         .align_y(Alignment::Center)
         .width(Length::Fill)
         .into()
@@ -1370,28 +1396,46 @@ impl Sidebar {
             }
         };
 
-        let content = if is_horizontal {
-            container(
+        if is_horizontal {
+            let content = container(
                 content(Length::Shrink)
                     .width(Length::Fill)
                     .padding(outer_padding),
             )
             .height(Length::Shrink)
-            .style(bg_style)
-        } else {
-            let first_pass = content(Length::Shrink);
-            let second_pass = content(Length::Fill);
+            .style(bg_style);
 
-            container(double_pass(first_pass, second_pass))
-                .width(Shrink.max(
-                    config.sidebar.max_width.map_or(f32::INFINITY, f32::from),
-                ))
-                .height(Length::Fill)
-                .padding(outer_padding)
-                .style(bg_style)
-        };
+            return Some(content.into());
+        }
 
-        Some(content.into())
+        let sidebar_width = self.effective_sidebar_width(config);
+        let content: Element<'a, Message> = container(
+            content(Length::Fixed(sidebar_width)),
+        )
+        .width(Length::Fixed(sidebar_width + 8.0))
+        .height(Length::Fill)
+        .padding(outer_padding)
+        .style(bg_style)
+        .into();
+
+        let base_width = crate::buffer::right_panel::base_panel_width(config);
+        let edge_on_right = matches!(config.sidebar.position, sidebar::Position::Left);
+        let handle = crate::buffer::right_panel::panel_resize_handle(
+            sidebar_width,
+            base_width,
+            edge_on_right,
+            Message::ResizeSidebar,
+        );
+        let handle_layer = container(handle)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(if edge_on_right {
+                Alignment::End
+            } else {
+                Alignment::Start
+            });
+
+        Some(iced::widget::stack![content, handle_layer].into())
     }
 }
 enum SidebarBufferGroup {

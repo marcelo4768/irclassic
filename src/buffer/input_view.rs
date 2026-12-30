@@ -324,6 +324,7 @@ pub fn view<'a>(
     config: &'a Config,
     theme: &'a Theme,
     filehost_url: Option<&'a str>,
+    right_panel_width: f32,
 ) -> Element<'a, Message> {
     const INPUT_ROW_SPACING: u32 = 4;
 
@@ -1062,13 +1063,7 @@ pub fn view<'a>(
             .into()
         });
 
-    let nicklist_width = config
-        .buffer
-        .channel
-        .nicklist
-        .width
-        .unwrap_or(228.0)
-        .max(228.0);
+    let nicklist_width = right_panel_width;
     // Cuando la cara feliz está visible, reduce el ancho desde la derecha (8px spacing + 36px cara + 8px margen)
     let send_button_width = if show_smiley {
         (nicklist_width - 52.0).max(24.0)
@@ -1721,7 +1716,7 @@ fn build_external_send_area<'a>(
             .into();
     }
 
-    let tri_w = ((send_button_width - 8.0) / 3.0).max(28.0);
+    let tri_w = ((send_button_width - 8.0) / 3.0).max(1.0);
     let tri_btn = |icon_el: Element<'a, Message>,
                    left_msg: Message,
                    right_msg: Option<Message>|

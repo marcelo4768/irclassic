@@ -47,6 +47,7 @@ pub enum Event {
     ToggleFullscreenWindow,
     CloseWindow,
     DragWindow,
+    ResizeRightPanel(f32),
     Close,
     PanelSetting(crate::buffer::right_panel::PanelSetting),
 }
@@ -426,6 +427,9 @@ impl ConfigEditor {
                     Action::DragWindow => {
                         (Task::none(), Some(Event::DragWindow))
                     }
+                    Action::ResizeRightPanel(width) => {
+                        (Task::none(), Some(Event::ResizeRightPanel(width)))
+                    }
                     Action::PanelSetting(ps) => {
                         (Task::none(), Some(Event::PanelSetting(ps)))
                     }
@@ -463,7 +467,7 @@ pub fn view<'a>(
     state: &'a ConfigEditor,
     _clients: &'a data::client::Map,
     _models: &'a data::history::model::Manager,
-    _sidebar: &'a crate::screen::dashboard::sidebar::Sidebar,
+    sidebar: &'a crate::screen::dashboard::sidebar::Sidebar,
     config: &'a Config,
     theme: &'a Theme,
 ) -> Element<'a, Message> {
@@ -529,13 +533,7 @@ pub fn view<'a>(
         );
 
     let yellow = iced::Color::from_rgb8(0xe7, 0xc5, 0x5d);
-    let panel_width = config
-        .buffer
-        .channel
-        .nicklist
-        .width
-        .unwrap_or(228.0)
-        .max(228.0);
+    let panel_width = sidebar.effective_right_panel_width(config);
 
     let line_skin = crate::screen::dashboard::line_skin_enabled();
     let circle_btn = |glyph: &'static str,
@@ -785,7 +783,7 @@ pub fn view<'a>(
             &[],
             _clients,
             _models,
-            _sidebar,
+            sidebar,
             config,
             theme,
         )

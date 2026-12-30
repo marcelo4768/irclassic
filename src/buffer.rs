@@ -124,6 +124,7 @@ pub enum Event {
     ToggleFullscreenWindow,
     CloseWindow,
     DragWindow,
+    ResizeRightPanel(f32),
     Close,
     PanelSetting(right_panel::PanelSetting),
     FilehostUpload {
@@ -563,6 +564,9 @@ impl Buffer {
                         empty::Event::MaximizeWindow => Event::MaximizeWindow,
                         empty::Event::CloseWindow => Event::CloseWindow,
                         empty::Event::DragWindow => Event::DragWindow,
+                        empty::Event::ResizeRightPanel(width) => {
+                            Event::ResizeRightPanel(width)
+                        }
                         empty::Event::PanelSetting(ps) => {
                             Event::PanelSetting(ps)
                         }
@@ -592,6 +596,9 @@ impl Buffer {
                     channel::Event::MaximizeWindow => Event::MaximizeWindow,
                     channel::Event::CloseWindow => Event::CloseWindow,
                     channel::Event::DragWindow => Event::DragWindow,
+                    channel::Event::ResizeRightPanel(width) => {
+                        Event::ResizeRightPanel(width)
+                    }
                     channel::Event::OpenServerStatus(srv) => {
                         Event::OpenServerStatus(srv)
                     }
@@ -725,6 +732,9 @@ impl Buffer {
                     server::Event::MaximizeWindow => Event::MaximizeWindow,
                     server::Event::CloseWindow => Event::CloseWindow,
                     server::Event::DragWindow => Event::DragWindow,
+                    server::Event::ResizeRightPanel(width) => {
+                        Event::ResizeRightPanel(width)
+                    }
                     server::Event::OpenServerStatus(server) => {
                         Event::OpenServerStatus(server)
                     }
@@ -828,6 +838,9 @@ impl Buffer {
                     query::Event::MaximizeWindow => Event::MaximizeWindow,
                     query::Event::CloseWindow => Event::CloseWindow,
                     query::Event::DragWindow => Event::DragWindow,
+                    query::Event::ResizeRightPanel(width) => {
+                        Event::ResizeRightPanel(width)
+                    }
                     query::Event::OpenServerStatus(server) => {
                         Event::OpenServerStatus(server)
                     }
@@ -1024,6 +1037,9 @@ impl Buffer {
                     }
                     config_editor::Event::CloseWindow => Event::CloseWindow,
                     config_editor::Event::DragWindow => Event::DragWindow,
+                    config_editor::Event::ResizeRightPanel(width) => {
+                        Event::ResizeRightPanel(width)
+                    }
                     config_editor::Event::Close => Event::Close,
                     config_editor::Event::PanelSetting(ps) => {
                         Event::PanelSetting(ps)
@@ -1095,6 +1111,9 @@ impl Buffer {
                     }
                     logs::Event::CloseWindow => Event::CloseWindow,
                     logs::Event::DragWindow => Event::DragWindow,
+                    logs::Event::ResizeRightPanel(width) => {
+                        Event::ResizeRightPanel(width)
+                    }
                     logs::Event::PanelSetting(ps) => {
                         Event::PanelSetting(ps)
                     }

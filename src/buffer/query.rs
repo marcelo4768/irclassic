@@ -228,6 +228,7 @@ pub enum Event {
     ToggleFullscreenWindow,
     CloseWindow,
     DragWindow,
+    ResizeRightPanel(f32),
     InputSent {
         open_buffers: Vec<(Target, BufferAction)>,
         was_join_command: bool,
@@ -516,6 +517,7 @@ pub fn view<'a>(
             config,
             theme,
             filehost_url,
+            sidebar.effective_right_panel_width(config),
         )
         .map(Message::InputView)
     });
@@ -580,13 +582,7 @@ pub fn view<'a>(
             }
         };
 
-        let panel_w = config
-            .buffer
-            .channel
-            .nicklist
-            .width
-            .unwrap_or(228.0)
-            .max(228.0);
+        let panel_w = sidebar.effective_right_panel_width(config);
 
         let drag_box = || -> Element<'a, Message> {
             iced::widget::mouse_area(
@@ -1053,13 +1049,7 @@ pub fn view<'a>(
     .map(Message::RightPanel);
 
     let panel_side = crate::screen::dashboard::load_panel_side();
-    let subview_pw = config
-        .buffer
-        .channel
-        .nicklist
-        .width
-        .unwrap_or(228.0)
-        .max(228.0);
+    let subview_pw = sidebar.effective_right_panel_width(config);
     let base_content: Element<'a, Message> = match (
         show_right_panel,
         panel_side,
@@ -1116,13 +1106,7 @@ pub fn view<'a>(
                 .into()
         };
 
-    let panel_width = config
-        .buffer
-        .channel
-        .nicklist
-        .width
-        .unwrap_or(228.0)
-        .max(228.0);
+    let panel_width = sidebar.effective_right_panel_width(config);
     let currently_hovered = state.right_panel_hovered;
     let graphical_inbox_auto = matches!(
         graphical_inbox_mode,
@@ -1523,6 +1507,9 @@ impl Query {
 
                 super::right_panel::Action::DragWindow => {
                     (Task::none(), Some(Event::DragWindow))
+                }
+                super::right_panel::Action::ResizeRightPanel(width) => {
+                    (Task::none(), Some(Event::ResizeRightPanel(width)))
                 }
                 super::right_panel::Action::ContextMenu(_)
                 | super::right_panel::Action::MenuSaveAndReloadConfig => {

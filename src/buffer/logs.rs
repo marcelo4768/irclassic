@@ -45,6 +45,7 @@ pub enum Event {
     ToggleFullscreenWindow,
     CloseWindow,
     DragWindow,
+    ResizeRightPanel(f32),
     PanelSetting(crate::buffer::right_panel::PanelSetting),
     SaveAndReloadConfig,
     OpenServerStatus(Server),
@@ -69,13 +70,7 @@ pub fn view<'a>(
         .on_action(Message::EditorAction);
 
     let yellow = iced::Color::from_rgb8(0xe7, 0xc5, 0x5d);
-    let panel_width = config
-        .buffer
-        .channel
-        .nicklist
-        .width
-        .unwrap_or(228.0)
-        .max(228.0);
+    let panel_width = sidebar.effective_right_panel_width(config);
 
     let line_skin = crate::screen::dashboard::line_skin_enabled();
     let circle_btn = |glyph: &'static str,
@@ -798,6 +793,9 @@ impl Logs {
                 }
                 crate::buffer::right_panel::Action::DragWindow => {
                     (Task::none(), Some(Event::DragWindow))
+                }
+                crate::buffer::right_panel::Action::ResizeRightPanel(width) => {
+                    (Task::none(), Some(Event::ResizeRightPanel(width)))
                 }
                 action @ (crate::buffer::right_panel::Action::AiEntryChanged { .. }
                 | crate::buffer::right_panel::Action::AiEntryFocused { .. }

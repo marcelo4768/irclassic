@@ -339,6 +339,7 @@ pub enum Event {
     ToggleFullscreenWindow,
     CloseWindow,
     DragWindow,
+    ResizeRightPanel(f32),
     InputSent {
         open_buffers: Vec<(Target, BufferAction)>,
         was_join_command: bool,
@@ -655,6 +656,7 @@ pub fn view<'a>(
             config,
             theme,
             filehost_url,
+            sidebar.effective_right_panel_width(config),
         )
         .map(Message::InputView)
     });
@@ -723,13 +725,7 @@ pub fn view<'a>(
             .filter(|topic| !topic.trim().is_empty())
             .unwrap_or_else(|| channel.to_string());
 
-        let panel_w = config
-            .buffer
-            .channel
-            .nicklist
-            .width
-            .unwrap_or(228.0)
-            .max(228.0);
+        let panel_w = sidebar.effective_right_panel_width(config);
 
         let drag_box = || -> Element<'a, Message> {
             iced::widget::mouse_area(
@@ -1272,13 +1268,7 @@ pub fn view<'a>(
     .map(Message::RightPanel);
 
     let panel_side = crate::screen::dashboard::load_panel_side();
-    let subview_pw = config
-        .buffer
-        .channel
-        .nicklist
-        .width
-        .unwrap_or(228.0)
-        .max(228.0);
+    let subview_pw = sidebar.effective_right_panel_width(config);
     let base_content: Element<'a, Message> = match (
         show_right_panel,
         active_right_panel,
@@ -1337,13 +1327,7 @@ pub fn view<'a>(
                 .into()
         };
 
-    let panel_width = config
-        .buffer
-        .channel
-        .nicklist
-        .width
-        .unwrap_or(228.0)
-        .max(228.0);
+    let panel_width = sidebar.effective_right_panel_width(config);
     let is_left_panel = matches!(
         panel_side,
         crate::screen::dashboard::ButtonsSide::Left
@@ -1614,6 +1598,9 @@ impl Channel {
                 }
                 super::right_panel::Action::DragWindow => {
                     (Task::none(), Some(Event::DragWindow))
+                }
+                super::right_panel::Action::ResizeRightPanel(width) => {
+                    (Task::none(), Some(Event::ResizeRightPanel(width)))
                 }
                 super::right_panel::Action::ContextMenu(msg) => self.update(
                     Message::ContextMenu(msg),

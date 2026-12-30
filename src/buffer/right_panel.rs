@@ -17,6 +17,91 @@ use iced::{Alignment, Border, Color, Length, mouse, padding};
 
 pub const PANEL_WIDTH: f32 = 228.0;
 
+pub fn footer_button_height(input_font_size: f32) -> f32 {
+    (input_font_size * 1.2 + 21.0).round()
+}
+
+pub fn base_panel_width(config: &Config) -> f32 {
+    let input_font_size =
+        config.font.size.map_or(theme::TEXT_SIZE, f32::from);
+    footer_button_height(input_font_size) * 3.0 + 8.0
+}
+
+pub fn panel_resize_handle<'a, Message: Clone + 'a>(
+    current_width: f32,
+    base_width: f32,
+    edge_on_right: bool,
+    on_resize: impl Fn(f32) -> Message + 'a,
+) -> Element<'a, Message> {
+    let min_width = base_width * 0.5;
+    let max_width = base_width * 1.5;
+    let direction = if edge_on_right { 1.0 } else { -1.0 };
+
+    let handle = mouse_area(
+        Space::new()
+            .width(Length::Fixed(6.0))
+            .height(Length::Fill),
+    )
+    .interaction(mouse::Interaction::ResizingHorizontally);
+
+    decorate(handle)
+        .update(
+            move |drag: &mut Option<(f32, f32)>,
+                  _inner: &mut Element<'a, Message>,
+                  _tree: &mut iced::advanced::widget::Tree,
+                  event: &iced::Event,
+                  layout: iced::advanced::Layout,
+                  cursor: mouse::Cursor,
+                  _renderer: &crate::widget::Renderer,
+                  shell: &mut iced::advanced::Shell<'_, Message>,
+                  _viewport: &iced::Rectangle| match event {
+                iced::Event::Mouse(mouse::Event::ButtonPressed {
+                    button: mouse::Button::Left,
+                    ..
+                }) if cursor.is_over(layout.bounds()) => {
+                    if let Some(position) = cursor.position() {
+                        *drag = Some((position.x, current_width));
+                        shell.capture_event();
+                    }
+                }
+                iced::Event::Mouse(mouse::Event::CursorMoved {
+                    position,
+                }) => {
+                    if let Some((start_x, start_width)) = *drag {
+                        let new_width = (start_width
+                            + direction * (position.x - start_x))
+                            .clamp(min_width, max_width);
+                        if (new_width - current_width).abs() > 0.01 {
+                            shell.publish(on_resize(new_width));
+                        }
+                    }
+                }
+                iced::Event::Mouse(mouse::Event::ButtonReleased(
+                    mouse::Button::Left,
+                )) => {
+                    *drag = None;
+                }
+                _ => {}
+            },
+        )
+        .mouse_interaction(
+            move |drag: &Option<(f32, f32)>,
+                  _inner: &Element<'a, Message>,
+                  _tree: &iced::advanced::widget::Tree,
+                  layout: iced::advanced::Layout,
+                  cursor: mouse::Cursor,
+                  _viewport: &iced::Rectangle,
+                  _renderer: &crate::widget::Renderer| {
+                if drag.is_some() || cursor.is_over(layout.bounds()) {
+                    mouse::Interaction::ResizingHorizontally
+                } else {
+                    mouse::Interaction::None
+                }
+            },
+        )
+        .into()
+}
+
 const WINDOW_BORDER_SUBTLE: Color = Color::from_rgb8(0x2c, 0x33, 0x3f);
 const WINDOW_TEXT_PRIMARY: Color = Color::from_rgb8(0x8a, 0x8f, 0x98);
 const WINDOW_TEXT_SECONDARY: Color = Color::from_rgb8(0x9a, 0xa3, 0xb2);
@@ -189,6 +274,7 @@ pub enum Action {
     ToggleFullscreenWindow,
     CloseWindow,
     DragWindow,
+    ResizeRightPanel(f32),
     MenuSaveAndReloadConfig,
     PanelSetting(PanelSetting),
     ConnectServer(Server),
@@ -1778,10 +1864,8 @@ pub fn view<'a>(
     let terminal = crate::screen::dashboard::terminal_skin_enabled();
     let line_skin = crate::screen::dashboard::line_skin_enabled();
     let query_lower = state.search.trim().to_ascii_lowercase();
-    let width = nicklist_config
-        .width
-        .unwrap_or(PANEL_WIDTH)
-        .max(PANEL_WIDTH);
+    let base_width = base_panel_width(config);
+    let width = sidebar.effective_right_panel_width(config);
     let circle_btn = |icon: WindowControlIcon,
                       color: Color,
                       icon_size: f32,
@@ -2049,7 +2133,7 @@ pub fn view<'a>(
         };
         return container(
             container(header_box)
-                .width(Length::Fixed(width + 16.0))
+                .width(Length::Fixed(base_width + 16.0))
                 .height(Length::Shrink)
                 .padding(pad),
         )
@@ -3551,6 +3635,28 @@ layout, cursor, viewport,
     );
 
 
+    let edge_on_right = matches!(
+        crate::screen::dashboard::load_panel_side(),
+        crate::screen::dashboard::ButtonsSide::Left
+    );
+    let with_resize_handle = move |panel: Element<'a, Action>| {
+        let handle = panel_resize_handle(
+            width,
+            base_width,
+            edge_on_right,
+            Action::ResizeRightPanel,
+        );
+        let handle_layer = container(handle)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(if edge_on_right {
+                Alignment::End
+            } else {
+                Alignment::Start
+            });
+        Element::from(iced::widget::stack![panel, handle_layer])
+    };
+
     if terminal {
         let mut terminal_col = column![list_bubble]
             .extend(maybe_emoji_categories)
@@ -3570,10 +3676,12 @@ layout, cursor, viewport,
             terminal_col = terminal_col.push(search_box);
         }
 
-        return container(terminal_col)
-            .width(Length::Fixed(width))
-            .height(Length::Fill)
-            .into();
+        return with_resize_handle(
+            container(terminal_col)
+                .width(Length::Fixed(width))
+                .height(Length::Fill)
+                .into(),
+        );
     }
 
     let middle_bubbles = column![list_bubble]
@@ -3589,7 +3697,7 @@ layout, cursor, viewport,
         panel_col = panel_col.push(search_box);
     }
 
-    decorate(
+    let panel: Element<'a, Action> = decorate(
         container(
             panel_col
                 .spacing(8)
@@ -3657,5 +3765,7 @@ layout, cursor, viewport,
                 .update(tree, event, layout, cursor, renderer, shell, viewport);
         },
     )
-    .into()
+    .into();
+
+    with_resize_handle(panel)
 }

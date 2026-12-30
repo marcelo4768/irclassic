@@ -6146,13 +6146,7 @@ impl Dashboard {
         // El preview se muestra inline debajo de cada URL en el chat
 
         let base: Element<Message> = if right_subview_open {
-            let pw = config
-                .buffer
-                .channel
-                .nicklist
-                .width
-                .unwrap_or(228.0)
-                .max(228.0);
+            let pw = self.side_menu.effective_right_panel_width(config);
             let sub_width = Length::Fixed(pw + 8.0);
             let sub_col =
                 container(self.view_right_subview(clients, config, theme))
@@ -7637,6 +7631,10 @@ impl Dashboard {
             }
             buffer::Event::DragWindow => {
                 return (iced::window::drag(window), None);
+            }
+            buffer::Event::ResizeRightPanel(width) => {
+                self.side_menu.set_right_panel_width(width);
+                return (Task::none(), None);
             }
         }
 
@@ -11710,13 +11708,7 @@ impl Dashboard {
         } else {
             iced::Color::from_rgb8(0xa6, 0x8c, 0x44)
         };
-        let panel_width = config
-            .buffer
-            .channel
-            .nicklist
-            .width
-            .unwrap_or(228.0)
-            .max(228.0);
+        let panel_width = self.side_menu.effective_right_panel_width(config);
 
         let qs_box_style = move |theme: &Theme| -> container::Style {
             if qs_terminal {
