@@ -6,7 +6,7 @@ use iced::advanced::graphics::futures::subscription;
 pub use iced::window::{
     Id, Position, Settings, close, gain_focus, maximize, open,
 };
-use iced::{Point, Size, Subscription, Task};
+use iced::{Point, Size, Subscription};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Window {
@@ -87,26 +87,6 @@ impl From<Window> for data::Window {
     }
 }
 
-#[allow(dead_code)]
-pub fn toggle_fullscreen<Message: 'static + Send>() -> Task<Message> {
-    iced::window::latest().and_then(move |window| {
-        iced::window::mode(window).then(move |mode| {
-            iced::window::set_mode(
-                window,
-                match mode {
-                    iced::window::Mode::Windowed => {
-                        iced::window::Mode::Fullscreen
-                    }
-                    iced::window::Mode::Fullscreen => {
-                        iced::window::Mode::Windowed
-                    }
-                    // Do nothing.
-                    iced::window::Mode::Hidden => iced::window::Mode::Hidden,
-                },
-            )
-        })
-    })
-}
 
 #[derive(Debug, Clone)]
 pub enum Event {

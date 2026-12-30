@@ -6170,7 +6170,12 @@ impl Dashboard {
             let pw = self.side_menu.effective_right_panel_width(config);
             let sub_width = Length::Fixed(pw + 8.0);
             let sub_col =
-                container(self.view_right_subview(clients, config, theme))
+                container(self.view_right_subview(
+                    clients,
+                    config,
+                    theme,
+                    self.is_fullscreen,
+                ))
                     .width(sub_width)
                     .height(Length::Fill)
                     .style(|t: &Theme| {
@@ -9544,9 +9549,13 @@ impl Dashboard {
         self.last_changed = Some(Instant::now());
     }
 
-    fn set_fullscreen_state(&mut self, is_fullscreen: bool) {
+    pub(crate) fn set_fullscreen_state(&mut self, is_fullscreen: bool) {
         self.is_fullscreen = is_fullscreen;
         self.side_menu.is_fullscreen = is_fullscreen;
+    }
+
+    pub(crate) fn sync_fullscreen_state(&mut self) {
+        self.side_menu.is_fullscreen = self.is_fullscreen;
     }
 
     fn toggle_sidebar_visibility(&mut self) -> Task<Message> {
@@ -9990,6 +9999,7 @@ impl Dashboard {
         config: &Config,
     ) -> Task<Message> {
         if id == self.main_window() {
+            self.sync_fullscreen_state();
             match event {
                 window::Event::Focused => {
                     self.pending_focus_frames = 2;
@@ -11701,6 +11711,7 @@ impl Dashboard {
         _clients: &'a client::Map,
         config: &'a Config,
         _theme: &'a Theme,
+        is_fullscreen: bool,
     ) -> Element<'a, Message> {
         #[derive(Debug, Clone)]
         enum RightSubviewMsg {
@@ -11890,7 +11901,7 @@ impl Dashboard {
         )
         .on_press(RightSubviewMsg::DragWindow);
 
-        let max_btn: Element<'a, RightSubviewMsg> = if self.is_fullscreen {
+        let max_btn: Element<'a, RightSubviewMsg> = if is_fullscreen {
             circle_btn("❐", RightSubviewMsg::MaximizeWindow)
         } else {
             iced::widget::mouse_area(circle_btn(

@@ -572,8 +572,7 @@ impl Halloy {
         halloy.main_window.windowed_position = position;
         halloy.main_window.windowed_size = size;
         if let Screen::Dashboard(dashboard) = &mut halloy.screen {
-            dashboard.is_fullscreen = fullscreen.is_some();
-            dashboard.side_menu.is_fullscreen = fullscreen.is_some();
+            dashboard.set_fullscreen_state(fullscreen.is_some());
         }
 
         let sync_deco_task = halloy.sync_main_window_decorations();
@@ -789,6 +788,9 @@ impl Halloy {
                             Screen::Dashboard(dashboard) if dashboard.is_fullscreen
                         );
                         self.main_window.set_fullscreen(is_fullscreen);
+                        if !is_fullscreen {
+                            self.main_window.fullscreen = None;
+                        }
                         self.save_main_window_settings()
                     }
                     Some(dashboard::Event::ConfigReloaded(config)) => {
@@ -1529,6 +1531,10 @@ impl Halloy {
                                 }
                             }
                         }
+                    }
+
+                    if let Screen::Dashboard(dashboard) = &mut self.screen {
+                        dashboard.sync_fullscreen_state();
                     }
 
                     tasks.push(
