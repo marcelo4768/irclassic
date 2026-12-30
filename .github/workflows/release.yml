@@ -13,6 +13,7 @@ jobs:
   build:
     name: Build (${{ matrix.target }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -21,8 +22,8 @@ jobs:
             os: ubuntu-latest
           - target: windows
             os: windows-latest
-          - target: macos
-            os: macos-latest
+          - target: macos-aarch64
+            os: macos-14
 
     steps:
       - name: Checkout
@@ -39,9 +40,9 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             target
-          key: ${{ runner.os }}-cargo-release-${{ hashFiles('**/Cargo.lock') }}
+          key: ${{ runner.os }}-${{ matrix.target }}-cargo-release-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
-            ${{ runner.os }}-cargo-release-
+            ${{ runner.os }}-${{ matrix.target }}-cargo-release-
 
       # ------------------------- Linux -------------------------
       - name: Install Linux dependencies
@@ -95,40 +96,36 @@ jobs:
           path: irclassic-windows-x86_64.exe
           if-no-files-found: error
 
-      # ------------------------- macOS -------------------------
-      - name: Add macOS Rust targets
-        if: matrix.target == 'macos'
-        run: |
-          rustup target add x86_64-apple-darwin
-          rustup target add aarch64-apple-darwin
+      # ------------------ macOS (Apple Silicon) ------------------
+      - name: Add macOS Apple Silicon target
+        if: matrix.target == 'macos-aarch64'
+        run: rustup target add aarch64-apple-darwin
 
-      - name: Build macOS (x86_64)
-        if: matrix.target == 'macos'
-        run: cargo build --release --bin irclassic --target x86_64-apple-darwin
-
-      - name: Build macOS (aarch64)
-        if: matrix.target == 'macos'
+      - name: Build macOS (aarch64 / Apple Silicon)
+        if: matrix.target == 'macos-aarch64'
         run: cargo build --release --bin irclassic --target aarch64-apple-darwin
 
-      - name: Package macOS
-        if: matrix.target == 'macos'
+      - name: Package macOS (Apple Silicon)
+        if: matrix.target == 'macos-aarch64'
         run: |
-          cp target/x86_64-apple-darwin/release/irclassic irclassic-macos-x86_64
           cp target/aarch64-apple-darwin/release/irclassic irclassic-macos-aarch64
-          tar -czf irclassic-macos.tar.gz irclassic-macos-x86_64 irclassic-macos-aarch64
+          tar -czf irclassic-macos-aarch64.tar.gz irclassic-macos-aarch64
 
       - name: Upload macOS artifact
-        if: matrix.target == 'macos'
+        if: matrix.target == 'macos-aarch64'
         uses: actions/upload-artifact@v4
         with:
-          name: macos
-          path: irclassic-macos.tar.gz
+          name: macos-aarch64
+          path: |
+            irclassic-macos-aarch64
+            irclassic-macos-aarch64.tar.gz
           if-no-files-found: error
 
   release:
     name: Create Release
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Download all artifacts
         uses: actions/download-artifact@v4
@@ -145,4 +142,5 @@ jobs:
             artifacts/irclassic-linux-x86_64
             artifacts/irclassic-linux-x86_64.tar.gz
             artifacts/irclassic-windows-x86_64.exe
-            artifacts/irclassic-macos.tar.gz
+            artifacts/irclassic-macos-aarch64
+            artifacts/irclassic-macos-aarch64.tar.gz
