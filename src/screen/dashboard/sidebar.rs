@@ -482,14 +482,14 @@ impl Sidebar {
         let base = crate::buffer::right_panel::base_panel_width(config);
         self.session_sidebar_width
             .unwrap_or(base)
-            .clamp(base * 0.5, base * 1.5)
+            .clamp(base, base * 1.5)
     }
 
     pub fn effective_right_panel_width(&self, config: &Config) -> f32 {
         let base = crate::buffer::right_panel::base_panel_width(config);
         self.session_right_panel_width
             .unwrap_or(base)
-            .clamp(base * 0.5, base * 1.5)
+            .clamp(base, base * 1.5)
     }
 
     pub fn set_right_panel_width(&mut self, width: f32) {

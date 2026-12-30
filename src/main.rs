@@ -469,6 +469,7 @@ pub enum Message {
     RouteReceived(String),
     AppearanceChange(appearance::Mode),
     Window(window::Id, window::Event),
+    DragWindow(window::Id),
     DragResizeWindow(window::Id, iced::window::Direction),
     WindowSettingsSaved(Result<(), window::Error>),
     WindowMaximizeChecked(bool),
@@ -1534,6 +1535,9 @@ impl Halloy {
 
                 Task::batch(tasks)
             }
+            Message::DragWindow(id) => {
+                return iced::window::drag(id);
+            }
             Message::DragResizeWindow(id, direction) => {
                 return iced::window::drag_resize(id, direction);
             }
@@ -1923,6 +1927,11 @@ impl Halloy {
 
         // Main window.
         if id == self.main_window.id {
+            let show_top_drag_strip = matches!(
+                &self.screen,
+                Screen::Dashboard(_)
+            ) && !terminal_skin;
+
             let screen = match &self.screen {
                 Screen::Dashboard(dashboard) => dashboard
                     .view(
@@ -2037,9 +2046,36 @@ impl Halloy {
             )
             .map(move |CornerResize(dir)| Message::DragResizeWindow(id, dir));
 
-            let content = iced::widget::stack![content, corners_overlay]
-                .width(Length::Fill)
-                .height(Length::Fill);
+            let top_drag_strip: Element<'_, Message> = if show_top_drag_strip {
+                #[derive(Clone)]
+                struct TopDrag;
+
+                let strip = iced::widget::mouse_area(
+                    iced::widget::Space::new()
+                        .width(Length::Fill)
+                        .height(Length::Fixed(8.0)),
+                )
+                .interaction(iced::mouse::Interaction::AllScroll)
+                .on_press(TopDrag);
+                let strip: Element<'_, Message> = Element::new(strip)
+                    .map(move |TopDrag| Message::DragWindow(id));
+
+                iced::widget::container(strip)
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_y(iced::alignment::Vertical::Top)
+                    .into()
+            } else {
+                iced::widget::Space::new().width(0).height(0).into()
+            };
+
+            let content = iced::widget::stack![
+                content,
+                top_drag_strip,
+                corners_overlay
+            ]
+            .width(Length::Fill)
+            .height(Length::Fill);
 
             // Modals might have a id representing which window to be presented on.
             // If modal has no id, we show them on main_window.

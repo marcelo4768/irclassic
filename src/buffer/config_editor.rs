@@ -352,6 +352,12 @@ impl ConfigEditor {
                     };
                 }
 
+                if let Some(task) =
+                    self.right_panel.handle_minimize_hold_action(&action)
+                {
+                    return (task.map(Message::RightPanel), None);
+                }
+
                 match action {
                     Action::ToggleFullscreenWindow => {
                         (Task::none(), Some(Event::ToggleFullscreenWindow))

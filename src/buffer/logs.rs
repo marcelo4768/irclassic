@@ -772,6 +772,11 @@ impl Logs {
                         (Task::none(), None)
                     };
                 }
+                if let Some(task) =
+                    self.right_panel.handle_minimize_hold_action(&action)
+                {
+                    return (task.map(Message::RightPanel), None);
+                }
                 match action {
                 crate::buffer::right_panel::Action::OpenBuffer(upstream) => {
                     (Task::none(), Some(Event::OpenBuffer(upstream)))

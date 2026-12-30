@@ -1290,6 +1290,11 @@ impl Query {
                         (Task::none(), None)
                     };
                 }
+                if let Some(task) =
+                    self.right_panel.handle_minimize_hold_action(&action)
+                {
+                    return (task.map(Message::RightPanel), None);
+                }
                 match action {
                 super::right_panel::Action::ToggleFullscreenWindow => {
                     (Task::none(), Some(Event::ToggleFullscreenWindow))
@@ -1315,6 +1320,11 @@ impl Query {
                 ),
                 super::right_panel::Action::MinimizeWindow => {
                     (Task::none(), Some(Event::MinimizeWindow))
+                }
+                super::right_panel::Action::MinimizeHoldStart
+                | super::right_panel::Action::MinimizeHoldCancel
+                | super::right_panel::Action::MinimizeHoldTick(_) => {
+                    (Task::none(), None)
                 }
                 super::right_panel::Action::MaximizeWindow => {
                     (Task::none(), Some(Event::MaximizeWindow))

@@ -17,6 +17,9 @@ use iced::{Alignment, Border, Color, Length, mouse, padding};
 
 pub const PANEL_WIDTH: f32 = 228.0;
 
+const WINDOW_CONTROL_SIZE: f32 = 38.0;
+const WINDOW_CONTROLS_TOP_PADDING: f32 = 8.0;
+
 pub fn footer_button_height(input_font_size: f32) -> f32 {
     (input_font_size * 1.2 + 21.0).round()
 }
@@ -27,13 +30,17 @@ pub fn base_panel_width(config: &Config) -> f32 {
     footer_button_height(input_font_size) * 3.0 + 8.0
 }
 
+fn right_panel_top_padding_below_header(config: &Config) -> f32 {
+    WINDOW_CONTROLS_TOP_PADDING * 2.0 + panel_search_box_height(config)
+}
+
 pub fn panel_resize_handle<'a, Message: Clone + 'a>(
     current_width: f32,
     base_width: f32,
     edge_on_right: bool,
     on_resize: impl Fn(f32) -> Message + 'a,
 ) -> Element<'a, Message> {
-    let min_width = base_width * 0.5;
+    let min_width = base_width;
     let max_width = base_width * 1.5;
     let direction = if edge_on_right { 1.0 } else { -1.0 };
 
@@ -270,6 +277,9 @@ pub enum Action {
     IgnoreQuery(Server, target::Query),
     ClickedOutside,
     MinimizeWindow,
+    MinimizeHoldStart,
+    MinimizeHoldCancel,
+    MinimizeHoldTick(u64),
     MaximizeWindow,
     ToggleFullscreenWindow,
     CloseWindow,
@@ -335,12 +345,48 @@ pub struct State {
     pub presets_collapsed: bool,
     pub ai_entries: Vec<crate::screen::dashboard::AiTranslateEntry>,
     pub ai_focused_input: Option<(usize, AiField)>,
+    minimize_hold_gen: u64,
     pub(crate) add_server_form: crate::screen::dashboard::AddServerForm,
 }
 
 impl State {
     pub fn is_any_input_focused(&self) -> bool {
         self.search_focused || self.ai_focused_input.is_some()
+    }
+
+    pub fn handle_minimize_hold_action(
+        &mut self,
+        action: &Action,
+    ) -> Option<iced::Task<Action>> {
+        const HOLD_DURATION: std::time::Duration =
+            std::time::Duration::from_millis(450);
+
+        match action {
+            Action::MinimizeHoldStart => {
+                self.minimize_hold_gen =
+                    self.minimize_hold_gen.wrapping_add(1);
+                let generation = self.minimize_hold_gen;
+                Some(iced::Task::perform(
+                    tokio::time::sleep(HOLD_DURATION),
+                    move |()| Action::MinimizeHoldTick(generation),
+                ))
+            }
+            Action::MinimizeHoldCancel => {
+                self.minimize_hold_gen =
+                    self.minimize_hold_gen.wrapping_add(1);
+                Some(iced::Task::none())
+            }
+            Action::MinimizeHoldTick(generation) => {
+                if self.minimize_hold_gen == *generation {
+                    self.minimize_hold_gen =
+                        self.minimize_hold_gen.wrapping_add(1);
+                    Some(iced::Task::done(Action::DragWindow))
+                } else {
+                    Some(iced::Task::none())
+                }
+            }
+            _ => None,
+        }
     }
 
     pub fn focused_input_id(&self) -> Option<iced::widget::Id> {
@@ -520,6 +566,7 @@ impl State {
             ai_entries:
                 crate::screen::dashboard::load_ai_translate_entries(),
             ai_focused_input: None,
+            minimize_hold_gen: 0,
             add_server_form: crate::screen::dashboard::AddServerForm::default(),
         }
     }
@@ -1878,8 +1925,8 @@ pub fn view<'a>(
                 .align_x(Alignment::Center)
                 .align_y(Alignment::Center),
         )
-        .width(38)
-        .height(38)
+        .width(WINDOW_CONTROL_SIZE)
+        .height(WINDOW_CONTROL_SIZE)
         .padding(0)
         .style(move |_theme: &Theme, status| {
             let highlighted = matches!(
@@ -1906,9 +1953,103 @@ pub fn view<'a>(
     };
 
     let drag_area = mouse_area(
-        Space::new().width(Length::Fill).height(Length::Fixed(38.0)),
+        Space::new()
+            .width(Length::Fill)
+            .height(Length::Fixed(WINDOW_CONTROL_SIZE)),
     )
+    .interaction(mouse::Interaction::AllScroll)
     .on_press(Action::DragWindow);
+
+    let make_minimize_btn = || -> Element<'a, Action> {
+        let button_el = circle_btn(
+            WindowControlIcon::Minimize,
+            WINDOW_TEXT_SECONDARY,
+            20.0,
+            Action::MinimizeWindow,
+        );
+
+        decorate(button_el)
+            .update(
+                |pressed_at: &mut Option<(
+                    std::time::Instant,
+                    iced::Point,
+                )>,
+                 inner: &mut Element<'a, Action>,
+                 tree: &mut iced::advanced::widget::Tree,
+                 event: &iced::Event,
+                 layout: iced::advanced::Layout,
+                 cursor: mouse::Cursor,
+                 renderer: &crate::widget::Renderer,
+                 shell: &mut iced::advanced::Shell<'_, Action>,
+                 viewport: &iced::Rectangle| {
+                    const HOLD_DURATION: std::time::Duration =
+                        std::time::Duration::from_millis(450);
+                    const DRAG_DISTANCE: f32 = 4.0;
+
+                    match event {
+                        iced::Event::Mouse(
+                            mouse::Event::ButtonPressed {
+                                button: mouse::Button::Left,
+                                ..
+                            },
+                        ) if cursor.is_over(layout.bounds()) => {
+                            if let Some(position) = cursor.position() {
+                                *pressed_at = Some((
+                                    std::time::Instant::now(),
+                                    position,
+                                ));
+                                shell.publish(Action::MinimizeHoldStart);
+                            }
+                            shell.capture_event();
+                            return;
+                        }
+                        iced::Event::Mouse(
+                            mouse::Event::CursorMoved { position },
+                        ) => {
+                            if let Some((_, start)) = *pressed_at {
+                                let dx = position.x - start.x;
+                                let dy = position.y - start.y;
+                                if dx * dx + dy * dy
+                                    >= DRAG_DISTANCE * DRAG_DISTANCE
+                                {
+                                    *pressed_at = None;
+                                    shell.publish(
+                                        Action::MinimizeHoldCancel,
+                                    );
+                                    shell.publish(Action::DragWindow);
+                                    shell.capture_event();
+                                    return;
+                                }
+                            }
+                        }
+                        iced::Event::Mouse(
+                            mouse::Event::ButtonReleased(
+                                mouse::Button::Left,
+                            ),
+                        ) => {
+                            if let Some((pressed, _)) =
+                                pressed_at.take()
+                                && pressed.elapsed() < HOLD_DURATION
+                            {
+                                shell.publish(Action::MinimizeHoldCancel);
+                                if cursor.is_over(layout.bounds()) {
+                                    shell.publish(Action::MinimizeWindow);
+                                }
+                            }
+                            shell.capture_event();
+                            return;
+                        }
+                        _ => {}
+                    }
+
+                    inner.as_widget_mut().update(
+                        tree, event, layout, cursor, renderer, shell,
+                        viewport,
+                    );
+                },
+            )
+            .into()
+    };
 
     let max_btn = mouse_area(circle_btn(
         WindowControlIcon::Maximize,
@@ -1972,12 +2113,7 @@ pub fn view<'a>(
         row![
             lang_btn,
             drag_area,
-            circle_btn(
-                WindowControlIcon::Minimize,
-                WINDOW_TEXT_SECONDARY,
-                20.0,
-                Action::MinimizeWindow,
-            ),
+            make_minimize_btn(),
             max_btn,
             circle_btn(
                 WindowControlIcon::Close,
@@ -1990,12 +2126,7 @@ pub fn view<'a>(
         match buttons_side {
             crate::screen::dashboard::ButtonsSide::Right => row![
                 drag_area,
-                circle_btn(
-                    WindowControlIcon::Minimize,
-                    WINDOW_TEXT_SECONDARY,
-                    20.0,
-                    Action::MinimizeWindow,
-                ),
+                make_minimize_btn(),
                 max_btn,
                 circle_btn(
                     WindowControlIcon::Close,
@@ -2012,12 +2143,7 @@ pub fn view<'a>(
                     Action::CloseWindow,
                 ),
                 max_btn,
-                circle_btn(
-                    WindowControlIcon::Minimize,
-                    WINDOW_TEXT_SECONDARY,
-                    20.0,
-                    Action::MinimizeWindow,
-                ),
+                make_minimize_btn(),
                 drag_area,
             ],
         }
@@ -2120,12 +2246,20 @@ pub fn view<'a>(
             return Space::new().width(0).height(0).into();
         }
         let (h_align, pad) = match buttons_side {
-            crate::screen::dashboard::ButtonsSide::Right => {
-                (Alignment::End, padding::top(8).bottom(0).left(8).right(8))
-            }
-            crate::screen::dashboard::ButtonsSide::Left => {
-                (Alignment::Start, padding::top(8).bottom(0).left(8).right(8))
-            }
+            crate::screen::dashboard::ButtonsSide::Right => (
+                Alignment::End,
+                padding::top(WINDOW_CONTROLS_TOP_PADDING)
+                    .bottom(0)
+                    .left(8)
+                    .right(8),
+            ),
+            crate::screen::dashboard::ButtonsSide::Left => (
+                Alignment::Start,
+                padding::top(WINDOW_CONTROLS_TOP_PADDING)
+                    .bottom(0)
+                    .left(8)
+                    .right(8),
+            ),
         };
         let h_align = match context {
             ActiveContext::Empty => Alignment::End,
@@ -3708,16 +3842,17 @@ layout, cursor, viewport,
         .height(Length::Fill)
         .padding(
             padding::top(if matches!(context, ActiveContext::ConfigEditor) {
-                0
+                0.0
             } else if is_empty_ctx {
-                55
+                right_panel_top_padding_below_header(config)
+                    + WINDOW_CONTROLS_TOP_PADDING
             } else if !buttons_off
                 && buttons_side
                     == crate::screen::dashboard::load_panel_side()
             {
-                55
+                right_panel_top_padding_below_header(config)
             } else {
-                8
+                8.0
             })
             .bottom(if inbox_visible { 0 } else { 8 })
             .left(0)
