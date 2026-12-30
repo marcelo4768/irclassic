@@ -453,6 +453,23 @@ impl Screen {
     }
 }
 
+fn panel_resize_release_events(
+    event: iced::Event,
+    _status: iced::event::Status,
+    _window: window::Id,
+) -> Option<Message> {
+    match event {
+        iced::Event::Mouse(iced::mouse::Event::ButtonReleased(
+            iced::mouse::Button::Left,
+        ))
+        | iced::Event::Window(iced::window::Event::Unfocused)
+        | iced::Event::Mouse(iced::mouse::Event::CursorLeft) => {
+            Some(Message::PanelResizeRelease)
+        }
+        _ => None,
+    }
+}
+
 #[derive(Debug)]
 pub enum Message {
     AppearanceReloaded(data::appearance::Appearance),
@@ -469,6 +486,7 @@ pub enum Message {
     RouteReceived(String),
     AppearanceChange(appearance::Mode),
     Window(window::Id, window::Event),
+    PanelResizeRelease,
     DragWindow(window::Id),
     DragResizeWindow(window::Id, iced::window::Direction),
     WindowSettingsSaved(Result<(), window::Error>),
@@ -1535,6 +1553,10 @@ impl Halloy {
 
                 Task::batch(tasks)
             }
+            Message::PanelResizeRelease => {
+                crate::buffer::right_panel::cancel_panel_resize();
+                Task::none()
+            }
             Message::DragWindow(id) => {
                 return iced::window::drag(id);
             }
@@ -2171,6 +2193,7 @@ impl Halloy {
             events().map(|(window, event)| Message::Event(window, event)),
             window::events()
                 .map(|(window, event)| Message::Window(window, event)),
+            iced::event::listen_with(panel_resize_release_events),
             system::events().map(Message::System),
             tick,
             streams,

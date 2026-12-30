@@ -1,3 +1,5 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use crate::buffer::context_menu;
 use crate::screen::dashboard::sidebar::Sidebar;
 use crate::widget::text_color_svg::text_color_svg;
@@ -19,6 +21,18 @@ pub const PANEL_WIDTH: f32 = 228.0;
 
 const WINDOW_CONTROL_SIZE: f32 = 38.0;
 const WINDOW_CONTROLS_TOP_PADDING: f32 = 8.0;
+
+static PANEL_RESIZE_RELEASE_EPOCH: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Default)]
+struct PanelResizeState {
+    drag: Option<(f32, f32)>,
+    epoch: u64,
+}
+
+pub fn cancel_panel_resize() {
+    PANEL_RESIZE_RELEASE_EPOCH.fetch_add(1, Ordering::Relaxed);
+}
 
 pub fn footer_button_height(input_font_size: f32) -> f32 {
     (input_font_size * 1.2 + 21.0).round()
@@ -53,7 +67,7 @@ pub fn panel_resize_handle<'a, Message: Clone + 'a>(
 
     decorate(handle)
         .update(
-            move |drag: &mut Option<(f32, f32)>,
+            move |state: &mut PanelResizeState,
                   _inner: &mut Element<'a, Message>,
                   _tree: &mut iced::advanced::widget::Tree,
                   event: &iced::Event,
@@ -61,45 +75,60 @@ pub fn panel_resize_handle<'a, Message: Clone + 'a>(
                   cursor: mouse::Cursor,
                   _renderer: &crate::widget::Renderer,
                   shell: &mut iced::advanced::Shell<'_, Message>,
-                  _viewport: &iced::Rectangle| match event {
-                iced::Event::Mouse(mouse::Event::ButtonPressed {
-                    button: mouse::Button::Left,
-                    ..
-                }) if cursor.is_over(layout.bounds()) => {
-                    if let Some(position) = cursor.position() {
-                        *drag = Some((position.x, current_width));
-                        shell.capture_event();
-                    }
+                  _viewport: &iced::Rectangle| {
+                let current_epoch =
+                    PANEL_RESIZE_RELEASE_EPOCH.load(Ordering::Relaxed);
+                if state.epoch != current_epoch {
+                    state.drag = None;
+                    state.epoch = current_epoch;
                 }
-                iced::Event::Mouse(mouse::Event::CursorMoved {
-                    position,
-                }) => {
-                    if let Some((start_x, start_width)) = *drag {
-                        let new_width = (start_width
-                            + direction * (position.x - start_x))
-                            .clamp(min_width, max_width);
-                        if (new_width - current_width).abs() > 0.01 {
-                            shell.publish(on_resize(new_width));
+
+                match event {
+                    iced::Event::Mouse(mouse::Event::ButtonPressed {
+                        button: mouse::Button::Left,
+                        ..
+                    }) if cursor.is_over(layout.bounds()) => {
+                        if let Some(position) = cursor.position() {
+                            state.drag =
+                                Some((position.x, current_width));
+                            state.epoch = current_epoch;
+                            shell.capture_event();
                         }
                     }
+                    iced::Event::Mouse(mouse::Event::CursorMoved {
+                        position,
+                    }) => {
+                        if let Some((start_x, start_width)) = state.drag {
+                            let new_width = (start_width
+                                + direction * (position.x - start_x))
+                                .clamp(min_width, max_width);
+                            if (new_width - current_width).abs() > 0.01 {
+                                shell.publish(on_resize(new_width));
+                            }
+                        }
+                    }
+                    iced::Event::Mouse(mouse::Event::ButtonReleased(
+                        mouse::Button::Left,
+                    )) => {
+                        state.drag = None;
+                    }
+                    _ => {}
                 }
-                iced::Event::Mouse(mouse::Event::ButtonReleased(
-                    mouse::Button::Left,
-                )) => {
-                    *drag = None;
-                }
-                _ => {}
             },
         )
         .mouse_interaction(
-            move |drag: &Option<(f32, f32)>,
+            move |state: &PanelResizeState,
                   _inner: &Element<'a, Message>,
                   _tree: &iced::advanced::widget::Tree,
                   layout: iced::advanced::Layout,
                   cursor: mouse::Cursor,
                   _viewport: &iced::Rectangle,
                   _renderer: &crate::widget::Renderer| {
-                if drag.is_some() || cursor.is_over(layout.bounds()) {
+                let current_epoch =
+                    PANEL_RESIZE_RELEASE_EPOCH.load(Ordering::Relaxed);
+                let dragging = state.drag.is_some()
+                    && state.epoch == current_epoch;
+                if dragging || cursor.is_over(layout.bounds()) {
                     mouse::Interaction::ResizingHorizontally
                 } else {
                     mouse::Interaction::None
@@ -3066,7 +3095,59 @@ layout, cursor, viewport,
 
         Mode::Emojis => {
             let use_emoticons = crate::screen::dashboard::emoticons_enabled();
+            let panel_scale = (width / base_width).clamp(1.0, 1.5);
+            let scale_t = (panel_scale - 1.0) / 0.5;
+            let available_base_width = (base_width - 16.0).max(1.0);
 
+            let (
+                emoji_columns,
+                emoji_button_width,
+                emoji_button_height,
+                emoji_text_size,
+                emoji_padding_bottom,
+            ) = if use_emoticons {
+                const MAX_WIDTH: f32 = 68.0;
+                const MAX_HEIGHT: f32 = 40.0;
+                const SPACING: f32 = 4.0;
+                const COLUMNS: f32 = 3.0;
+
+                let min_width = ((available_base_width
+                    - (COLUMNS - 1.0) * SPACING)
+                    / COLUMNS)
+                    .clamp(1.0, MAX_WIDTH);
+                let button_width =
+                    min_width + (MAX_WIDTH - min_width) * scale_t;
+                let scale = button_width / MAX_WIDTH;
+
+                (
+                    3,
+                    button_width,
+                    MAX_HEIGHT * scale,
+                    font_size * scale,
+                    0.0,
+                )
+            } else {
+                const MAX_SIZE: f32 = 50.0;
+                const MAX_TEXT_SIZE: f32 = 38.0;
+                const SPACING: f32 = 4.0;
+                const COLUMNS: f32 = 4.0;
+
+                let min_size = ((available_base_width
+                    - (COLUMNS - 1.0) * SPACING)
+                    / COLUMNS)
+                    .clamp(1.0, MAX_SIZE);
+                let button_size =
+                    min_size + (MAX_SIZE - min_size) * scale_t;
+                let scale = button_size / MAX_SIZE;
+
+                (
+                    4,
+                    button_size,
+                    button_size,
+                    MAX_TEXT_SIZE * scale,
+                    4.0 * scale,
+                )
+            };
 
             let emoji_list: Vec<(String, String)> = if use_emoticons {
                 if !query_lower.is_empty() {
@@ -3127,7 +3208,7 @@ layout, cursor, viewport,
             let is_emoji_pinned = state.emoji_pinned;
 
             emoji_list
-                .chunks(if use_emoticons { 3 } else { 4 })
+                .chunks(emoji_columns)
                 .map(|chunk| {
                     row(chunk.iter().map(|(s, raw_key)| {
                         let emoji_str = s.clone();
@@ -3136,28 +3217,26 @@ layout, cursor, viewport,
                         let item_text = if use_emoticons {
                             text(s.clone())
                                 .line_height(LineHeight::Relative(1.0))
-                                .size(font_size)
+                                .size(emoji_text_size)
                                 .font(font::PRIMARY.clone())
                         } else {
                             text(s.clone())
                                 .line_height(LineHeight::Relative(1.0))
-                                .size(38)
+                                .size(emoji_text_size)
                         };
 
                         let btn = button(
                             container(item_text)
                                 .width(Length::Fill)
                                 .height(Length::Fill)
-                                .padding(padding::bottom(if use_emoticons {
-                                    0
-                                } else {
-                                    4
-                                }))
+                                .padding(padding::bottom(
+                                    emoji_padding_bottom,
+                                ))
                                 .align_x(Alignment::Center)
                                 .align_y(Alignment::Center),
                         )
-                        .width(if use_emoticons { 68 } else { 50 })
-                        .height(if use_emoticons { 40 } else { 50 })
+                        .width(Length::Fixed(emoji_button_width))
+                        .height(Length::Fixed(emoji_button_height))
                         .padding(0)
                         .style(move |theme, status| {
                             let mut st =
