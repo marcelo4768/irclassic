@@ -1,5 +1,6 @@
 use crate::buffer::context_menu;
 use crate::screen::dashboard::sidebar::Sidebar;
+use crate::widget::text_color_svg::text_color_svg;
 use crate::widget::user_display::UserDisplay;
 use crate::widget::{Column, Element, decorate, text};
 use crate::{Theme, font, theme};
@@ -10,11 +11,52 @@ use data::{Config, Server, User, buffer, isupport, metadata, target};
 use iced::widget::text::LineHeight;
 use iced::widget::{
     Scrollable, Space, button, column, container, mouse_area, row, scrollable,
-    text_input,
+    svg, text_input,
 };
-use iced::{Alignment, Border, Length, mouse, padding};
+use iced::{Alignment, Border, Color, Length, mouse, padding};
 
 pub const PANEL_WIDTH: f32 = 228.0;
+
+const WINDOW_BORDER_SUBTLE: Color = Color::from_rgb8(0x2c, 0x33, 0x3f);
+const WINDOW_TEXT_PRIMARY: Color = Color::from_rgb8(0x8a, 0x8f, 0x98);
+const WINDOW_TEXT_SECONDARY: Color = Color::from_rgb8(0x9a, 0xa3, 0xb2);
+
+const WINDOW_ICON_MINIMIZE: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><path d="M5 12H19" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
+const WINDOW_ICON_MAXIMIZE: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><rect x="5" y="5" width="14" height="14" rx="2" stroke="#000000" stroke-width="2" stroke-linejoin="round"/></svg>"##;
+const WINDOW_ICON_CLOSE: &[u8] = br##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none"><path d="M6 6L18 18M18 6L6 18" stroke="#000000" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>"##;
+
+#[derive(Debug, Clone, Copy)]
+enum WindowControlIcon {
+    Minimize,
+    Maximize,
+    Close,
+}
+
+fn window_control_icon<'a, Message: 'a>(
+    icon: WindowControlIcon,
+    color: Color,
+    size: f32,
+) -> Element<'a, Message> {
+    let bytes = match icon {
+        WindowControlIcon::Minimize => WINDOW_ICON_MINIMIZE,
+        WindowControlIcon::Maximize => WINDOW_ICON_MAXIMIZE,
+        WindowControlIcon::Close => WINDOW_ICON_CLOSE,
+    };
+
+    text_color_svg(svg::Handle::from_memory(bytes))
+        .width(Length::Fixed(size))
+        .height(Length::Fixed(size))
+        .style(move |_: &Theme| iced::widget::text::Style {
+            color: Some(color),
+        })
+        .into()
+}
+
+fn panel_search_box_height(config: &Config) -> f32 {
+    let font_size = config.font.size.map_or(theme::TEXT_SIZE, f32::from);
+    let line_height = config.font.line_height.unwrap_or(1.375);
+    font_size * line_height + 16.0
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
@@ -1740,59 +1782,57 @@ pub fn view<'a>(
         .width
         .unwrap_or(PANEL_WIDTH)
         .max(PANEL_WIDTH);
-    let circle_btn =
-        |glyph: &'static str, action: Action| -> Element<'a, Action> {
-            button(
-                container(
-                    text(glyph)
-                        .size(16)
-                        .line_height(LineHeight::Relative(1.0))
-                        .style(theme::text::primary),
-                )
+    let circle_btn = |icon: WindowControlIcon,
+                      color: Color,
+                      icon_size: f32,
+                      action: Action|
+     -> Element<'a, Action> {
+        button(
+            container(window_control_icon(icon, color, icon_size))
                 .width(Length::Fill)
                 .height(Length::Fill)
                 .align_x(Alignment::Center)
                 .align_y(Alignment::Center),
-            )
-            .width(32)
-            .height(32)
-            .padding(0)
-            .style(move |theme: &Theme, status| {
-                let hovered = matches!(status, button::Status::Hovered);
-                let mut bg = theme.styles().general.background;
-                if hovered && !line_skin {
-                    bg.a = 0.85;
-                }
-                button::Style {
-                    background: if line_skin {
-                        None
+        )
+        .width(38)
+        .height(38)
+        .padding(0)
+        .style(move |_theme: &Theme, status| {
+            let highlighted = matches!(
+                status,
+                button::Status::Hovered | button::Status::Pressed
+            );
+            button::Style {
+                background: Some(Color::TRANSPARENT.into()),
+                text_color: WINDOW_TEXT_PRIMARY,
+                border: Border {
+                    radius: 28.0.into(),
+                    width: 1.0,
+                    color: if highlighted {
+                        Color::WHITE
                     } else {
-                        Some(bg.into())
+                        WINDOW_BORDER_SUBTLE
                     },
-                    text_color: theme.styles().text.primary.color,
-                    border: Border {
-                        radius: 16.0.into(),
-                        width: if hovered { 1.5 } else { 0.0 },
-                        color: if hovered {
-                            iced::Color::WHITE
-                        } else {
-                            iced::Color::TRANSPARENT
-                        },
-                    },
-                    ..Default::default()
-                }
-            })
-            .on_press(action)
-            .into()
-        };
+                },
+                ..Default::default()
+            }
+        })
+        .on_press(action)
+        .into()
+    };
 
     let drag_area = mouse_area(
-        Space::new().width(Length::Fill).height(Length::Fixed(32.0)),
+        Space::new().width(Length::Fill).height(Length::Fixed(38.0)),
     )
     .on_press(Action::DragWindow);
 
-    let max_btn = mouse_area(circle_btn("□", Action::MaximizeWindow))
-        .on_right_press(Action::ToggleFullscreenWindow);
+    let max_btn = mouse_area(circle_btn(
+        WindowControlIcon::Maximize,
+        WINDOW_TEXT_SECONDARY,
+        18.0,
+        Action::MaximizeWindow,
+    ))
+    .on_right_press(Action::ToggleFullscreenWindow);
 
     let is_empty_header = matches!(context, ActiveContext::Empty);
     let lang_label = match crate::screen::dashboard::load_app_lang() {
@@ -1848,27 +1888,57 @@ pub fn view<'a>(
         row![
             lang_btn,
             drag_area,
-            circle_btn("─", Action::MinimizeWindow),
+            circle_btn(
+                WindowControlIcon::Minimize,
+                WINDOW_TEXT_SECONDARY,
+                20.0,
+                Action::MinimizeWindow,
+            ),
             max_btn,
-            circle_btn("✕", Action::CloseWindow),
+            circle_btn(
+                WindowControlIcon::Close,
+                WINDOW_TEXT_PRIMARY,
+                20.0,
+                Action::CloseWindow,
+            ),
         ]
     } else {
         match buttons_side {
             crate::screen::dashboard::ButtonsSide::Right => row![
                 drag_area,
-                circle_btn("─", Action::MinimizeWindow),
+                circle_btn(
+                    WindowControlIcon::Minimize,
+                    WINDOW_TEXT_SECONDARY,
+                    20.0,
+                    Action::MinimizeWindow,
+                ),
                 max_btn,
-                circle_btn("✕", Action::CloseWindow),
+                circle_btn(
+                    WindowControlIcon::Close,
+                    WINDOW_TEXT_PRIMARY,
+                    20.0,
+                    Action::CloseWindow,
+                ),
             ],
             crate::screen::dashboard::ButtonsSide::Left => row![
-                circle_btn("✕", Action::CloseWindow),
+                circle_btn(
+                    WindowControlIcon::Close,
+                    WINDOW_TEXT_PRIMARY,
+                    20.0,
+                    Action::CloseWindow,
+                ),
                 max_btn,
-                circle_btn("─", Action::MinimizeWindow),
+                circle_btn(
+                    WindowControlIcon::Minimize,
+                    WINDOW_TEXT_SECONDARY,
+                    20.0,
+                    Action::MinimizeWindow,
+                ),
                 drag_area,
             ],
         }
     }
-    .spacing(5)
+    .spacing(10)
     .width(Length::Fill)
     .align_y(Alignment::Center);
 
@@ -1877,16 +1947,17 @@ pub fn view<'a>(
 
     let raw_header: Element<'a, Action> = container(header_row)
         .width(Length::Fill)
-        .padding(2)
-        .style(move |theme: &Theme| {
-            let mut st = theme::container::buffer_text_input(theme);
-            st.background = Some(theme.styles().general.background.into());
-            st.border = Border {
-                radius: 10.0.into(),
-                width: 1.5,
-                color: theme.styles().buffer.background_text_input,
-            };
-            st
+        .height(Length::Fixed(panel_search_box_height(config)))
+        .padding(padding::horizontal(10))
+        .align_y(Alignment::Center)
+        .style(move |_theme: &Theme| container::Style {
+            background: Some(Color::TRANSPARENT.into()),
+            border: Border {
+                radius: 20.0.into(),
+                width: 0.0,
+                color: Color::TRANSPARENT,
+            },
+            ..Default::default()
         })
         .into();
 
@@ -3393,8 +3464,9 @@ layout, cursor, viewport,
     } else {
         container(search_row)
             .width(Length::Fill)
-            .height(Length::Shrink)
+            .height(Length::Fixed(panel_search_box_height(config)))
             .padding(padding::top(4).bottom(4).left(8).right(8))
+            .align_y(Alignment::Center)
             .style(move |theme: &Theme| {
                 if line_skin {
                     let mut st = theme::container::buffer_text_input(theme);
