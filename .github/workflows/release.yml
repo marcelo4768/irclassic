@@ -22,10 +22,6 @@ jobs:
             os: ubuntu-latest
           - target: windows
             os: windows-latest
-          # Official GitHub Actions Apple Silicon runner label (macOS 15 Arm64).
-          # Never use macos-14-arm64-us-default, deprecated macos-14, or Intel/universal runners.
-          - target: macos-aarch64
-            os: macos-15
 
     steps:
       - name: Checkout
@@ -98,23 +94,46 @@ jobs:
           path: irclassic-windows-x86_64.exe
           if-no-files-found: error
 
-      # ------------------ macOS (Apple Silicon) ------------------
+  # The macOS job is kept separate from the required Linux/Windows build so a
+  # temporary GitHub-hosted arm64 capacity shortage cannot block Create Release.
+  build-macos:
+    name: Build (macos-aarch64)
+    # Official GitHub Actions Apple Silicon runner label (macOS 15 Arm64).
+    # Never use macos-14-arm64-us-default, deprecated macos-14, or Intel/universal runners.
+    runs-on: macos-15
+    continue-on-error: true
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target
+          key: ${{ runner.os }}-macos-aarch64-cargo-release-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-macos-aarch64-cargo-release-
+
       - name: Add macOS Apple Silicon target
-        if: matrix.target == 'macos-aarch64'
         run: rustup target add aarch64-apple-darwin
 
       - name: Build macOS (aarch64 / Apple Silicon)
-        if: matrix.target == 'macos-aarch64'
         run: cargo build --release --bin irclassic --target aarch64-apple-darwin
 
       - name: Package macOS (Apple Silicon)
-        if: matrix.target == 'macos-aarch64'
         run: |
           cp target/aarch64-apple-darwin/release/irclassic irclassic-macos-aarch64
           tar -czf irclassic-macos-aarch64.tar.gz irclassic-macos-aarch64
 
       - name: Upload macOS artifact
-        if: matrix.target == 'macos-aarch64'
         uses: actions/upload-artifact@v4
         with:
           name: macos-aarch64
@@ -129,7 +148,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Download all artifacts
+      - name: Download all available artifacts
         uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -140,9 +159,4 @@ jobs:
         with:
           generate_release_notes: true
           draft: false
-          files: |
-            artifacts/irclassic-linux-x86_64
-            artifacts/irclassic-linux-x86_64.tar.gz
-            artifacts/irclassic-windows-x86_64.exe
-            artifacts/irclassic-macos-aarch64
-            artifacts/irclassic-macos-aarch64.tar.gz
+          files: artifacts/*
