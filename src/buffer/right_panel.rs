@@ -1942,6 +1942,8 @@ pub fn view<'a>(
     let query_lower = state.search.trim().to_ascii_lowercase();
     let base_width = base_panel_width(config);
     let width = sidebar.effective_right_panel_width(config);
+    let panel_scale = (width / base_width).clamp(1.0, 1.5);
+    let scale_t = (panel_scale - 1.0) / 0.5;
     let circle_btn = |icon: WindowControlIcon,
                       color: Color,
                       icon_size: f32,
@@ -3095,9 +3097,16 @@ layout, cursor, viewport,
 
         Mode::Emojis => {
             let use_emoticons = crate::screen::dashboard::emoticons_enabled();
-            let panel_scale = (width / base_width).clamp(1.0, 1.5);
-            let scale_t = (panel_scale - 1.0) / 0.5;
-            let available_base_width = (base_width - 16.0).max(1.0);
+            let scrollbar_reserve = nicklist_config
+                .scrollbar
+                .width
+                .max(nicklist_config.scrollbar.scroller_width)
+                as f32
+                + 4.0;
+            let available_base_width =
+                (base_width - 16.0 - scrollbar_reserve).max(1.0);
+            let available_max_width =
+                (base_width * 1.5 - 16.0 - scrollbar_reserve).max(1.0);
 
             let (
                 emoji_columns,
@@ -3114,9 +3123,14 @@ layout, cursor, viewport,
                 let min_width = ((available_base_width
                     - (COLUMNS - 1.0) * SPACING)
                     / COLUMNS)
+                    .max(1.0);
+                let max_width = ((available_max_width
+                    - (COLUMNS - 1.0) * SPACING)
+                    / COLUMNS)
                     .clamp(1.0, MAX_WIDTH);
+                let min_width = min_width.min(max_width);
                 let button_width =
-                    min_width + (MAX_WIDTH - min_width) * scale_t;
+                    min_width + (max_width - min_width) * scale_t;
                 let scale = button_width / MAX_WIDTH;
 
                 (
@@ -3135,9 +3149,14 @@ layout, cursor, viewport,
                 let min_size = ((available_base_width
                     - (COLUMNS - 1.0) * SPACING)
                     / COLUMNS)
+                    .max(1.0);
+                let max_size = ((available_max_width
+                    - (COLUMNS - 1.0) * SPACING)
+                    / COLUMNS)
                     .clamp(1.0, MAX_SIZE);
+                let min_size = min_size.min(max_size);
                 let button_size =
-                    min_size + (MAX_SIZE - min_size) * scale_t;
+                    min_size + (max_size - min_size) * scale_t;
                 let scale = button_size / MAX_SIZE;
 
                 (
@@ -3225,46 +3244,63 @@ layout, cursor, viewport,
                                 .size(emoji_text_size)
                         };
 
-                        let btn = button(
-                            container(item_text)
-                                .width(Length::Fill)
-                                .height(Length::Fill)
-                                .padding(padding::bottom(
-                                    emoji_padding_bottom,
-                                ))
-                                .align_x(Alignment::Center)
-                                .align_y(Alignment::Center),
-                        )
-                        .width(Length::Fixed(emoji_button_width))
-                        .height(Length::Fixed(emoji_button_height))
-                        .padding(0)
-                        .style(move |theme, status| {
-                            let mut st =
-                                theme::button::secondary(theme, status, false);
-                            st.background = None;
-                            if is_emoji_pinned
-                                && matches!(status, button::Status::Hovered)
-                            {
-                                st.border = Border {
-                                    color: iced::Color::from_rgb8(
-                                        0xa6, 0x8c, 0x44,
-                                    ),
-                                    width: 1.0,
-                                    radius: 10.0.into(),
-                                };
-                            }
-                            st
-                        })
-                        .on_press(Action::InsertEmoji(emoji_str));
+                        let cell = container(item_text)
+                            .width(Length::Fixed(emoji_button_width))
+                            .height(Length::Fixed(emoji_button_height))
+                            .padding(padding::bottom(emoji_padding_bottom))
+                            .align_x(Alignment::Center)
+                            .align_y(Alignment::Center);
 
-                        let mut area = mouse_area(btn)
+                        let mut area = mouse_area(cell)
+                            .interaction(mouse::Interaction::Pointer)
+                            .on_press(Action::InsertEmoji(emoji_str))
                             .on_right_press(Action::PinEmojiPicker);
                         if in_recent {
                             area = area.on_middle_press(
                                 Action::RemoveRecentEmoji(emoji_remove),
                             );
                         }
-                        area.into()
+                        let area: Element<'a, Action> = area.into();
+
+                        if is_emoji_pinned {
+                            decorate(area)
+                                .draw(
+                                    |_: &(),
+                                     inner: &Element<'a, Action>,
+                                     tree: &iced::advanced::widget::Tree,
+                                     renderer: &mut crate::widget::Renderer,
+                                     theme: &Theme,
+                                     style: &iced::advanced::renderer::Style,
+                                     layout: iced::advanced::Layout,
+                                     cursor: mouse::Cursor,
+                                     viewport: &iced::Rectangle| {
+                                        inner.as_widget().draw(
+                                            tree, renderer, theme, style,
+                                            layout, cursor, viewport,
+                                        );
+                                        if cursor.is_over(layout.bounds()) {
+                                            use iced::advanced::Renderer as _;
+                                            renderer.fill_quad(
+                                                iced::advanced::renderer::Quad {
+                                                    bounds: layout.bounds(),
+                                                    border: Border {
+                                                        color: iced::Color::from_rgb8(
+                                                            0xa6, 0x8c, 0x44,
+                                                        ),
+                                                        width: 1.0,
+                                                        radius: 10.0.into(),
+                                                    },
+                                                    ..Default::default()
+                                                },
+                                                iced::Color::TRANSPARENT,
+                                            );
+                                        }
+                                    },
+                                )
+                                .into()
+                        } else {
+                            area
+                        }
                     }))
                     .spacing(4)
                     .into()
@@ -3337,6 +3373,53 @@ layout, cursor, viewport,
     let maybe_emoji_categories: Option<Element<'a, Action>> = (is_emojis_mode
         && query_lower.is_empty())
     .then(|| {
+        let available_base_width = (base_width - 16.0).max(1.0);
+        let available_max_width = (base_width * 1.5 - 16.0).max(1.0);
+        let (
+            category_button_width,
+            category_button_height,
+            category_text_size,
+            category_padding_bottom,
+        ) = if use_emoticons_cat {
+            const MAX_WIDTH: f32 = 50.0;
+            const MAX_HEIGHT: f32 = 36.0;
+            const SPACING: f32 = 4.0;
+            const COLUMNS: f32 = 4.0;
+
+            let min_width = ((available_base_width
+                - (COLUMNS - 1.0) * SPACING)
+                / COLUMNS)
+                .max(1.0);
+            let max_width = ((available_max_width
+                - (COLUMNS - 1.0) * SPACING)
+                / COLUMNS)
+                .clamp(1.0, MAX_WIDTH);
+            let min_width = min_width.min(max_width);
+            let width = min_width + (max_width - min_width) * scale_t;
+            let scale = width / MAX_WIDTH;
+
+            (width, MAX_HEIGHT * scale, font_size * scale, 0.0)
+        } else {
+            const MAX_SIZE: f32 = 50.0;
+            const MAX_TEXT_SIZE: f32 = 38.0;
+            const SPACING: f32 = 4.0;
+            const COLUMNS: f32 = 4.0;
+
+            let min_size = ((available_base_width
+                - (COLUMNS - 1.0) * SPACING)
+                / COLUMNS)
+                .max(1.0);
+            let max_size = ((available_max_width
+                - (COLUMNS - 1.0) * SPACING)
+                / COLUMNS)
+                .clamp(1.0, MAX_SIZE);
+            let min_size = min_size.min(max_size);
+            let size = min_size + (max_size - min_size) * scale_t;
+            let scale = size / MAX_SIZE;
+
+            (size, size, MAX_TEXT_SIZE * scale, 4.0 * scale)
+        };
+
         let cat_rows: Vec<Element<'a, Action>> = crate::emoji::Category::ALL
             .chunks(4)
             .map(|chunk| {
@@ -3360,50 +3443,44 @@ layout, cursor, viewport,
                     let cat_text = if use_emoticons_cat {
                         text(cat_label)
                             .line_height(LineHeight::Relative(1.0))
-                            .size(font_size)
+                            .size(category_text_size)
                             .font(font::PRIMARY.clone())
                     } else {
                         text(cat_label)
                             .line_height(LineHeight::Relative(1.0))
-                            .size(38)
+                            .size(category_text_size)
                     };
-                    let btn = button(
-                        container(cat_text)
-                            .width(Length::Fill)
-                            .height(Length::Fill)
-                            .padding(padding::bottom(if use_emoticons_cat {
-                                0
+                    let cat_cell = container(cat_text)
+                        .width(Length::Fixed(category_button_width))
+                        .height(Length::Fixed(category_button_height))
+                        .padding(padding::bottom(category_padding_bottom))
+                        .align_x(Alignment::Center)
+                        .align_y(Alignment::Center)
+                        .style(move |_theme: &Theme| container::Style {
+                            border: if is_selected {
+                                Border {
+                                    color: iced::Color::from_rgb8(
+                                        0xa6, 0x8c, 0x44,
+                                    ),
+                                    width: 1.0,
+                                    radius: if terminal {
+                                        0.0.into()
+                                    } else {
+                                        10.0.into()
+                                    },
+                                }
                             } else {
-                                4
-                            }))
-                            .align_x(Alignment::Center)
-                            .align_y(Alignment::Center),
-                    )
-                    .width(50)
-                    .height(if use_emoticons_cat { 36 } else { 50 })
-                    .padding(0)
-                    .style(move |theme, status| {
-                        let mut st =
-                            theme::button::secondary(theme, status, false);
-                        st.background = None;
-                        st.shadow = iced::Shadow::default();
-                        if is_selected {
-                            st.border = iced::Border {
-                                color: iced::Color::from_rgb8(0xa6, 0x8c, 0x44),
-                                width: 1.0,
-                                radius: if terminal {
-                                    0.0.into()
-                                } else {
-                                    10.0.into()
-                                },
-                            };
-                        } else {
-                            st.border.width = 0.0;
-                        }
-                        st
-                    })
-                    .on_press(Action::SelectEmojiCategory(cat));
-                    mouse_area(btn)
+                                Border {
+                                    width: 0.0,
+                                    color: iced::Color::TRANSPARENT,
+                                    ..Default::default()
+                                }
+                            },
+                            ..Default::default()
+                        });
+                    mouse_area(cat_cell)
+                        .interaction(mouse::Interaction::Pointer)
+                        .on_press(Action::SelectEmojiCategory(cat))
                         .on_right_press(Action::SelectEmojiCategory(
                             crate::emoji::Category::Recent,
                         ))
@@ -3443,7 +3520,7 @@ layout, cursor, viewport,
                     column(cat_rows).spacing(4).align_x(Alignment::Center),
                 )
                 .width(Length::Fill)
-                .padding(padding::vertical(8))
+                .padding(padding::vertical(8).horizontal(8))
                 .align_x(Alignment::Center),
             ]
             .width(Length::Fill)
@@ -3452,7 +3529,7 @@ layout, cursor, viewport,
         } else {
             container(column(cat_rows).spacing(4).align_x(Alignment::Center))
                 .width(Length::Fill)
-                .padding(padding::vertical(6))
+                .padding(padding::vertical(6).horizontal(8))
                 .align_x(Alignment::Center)
                 .style(move |theme: &Theme| {
                     if line_skin {
@@ -3490,6 +3567,10 @@ layout, cursor, viewport,
                     inner.as_widget_mut().update(
                         tree, event, layout, cursor, renderer, shell, viewport,
                     );
+
+                    if shell.is_event_captured() {
+                        return;
+                    }
 
                     const STEP_COOLDOWN: std::time::Duration =
                         std::time::Duration::from_millis(420);
