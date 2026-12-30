@@ -5,8 +5,8 @@ Proyecto actual: `IRClassic` (fork personalizado del cliente IRC Halloy, ubicado
 ## Reglas permanentes del proyecto
 
 ### Compilación macOS (GitHub Actions y scripts)
-- Compilar **EXCLUSIVAMENTE** para Apple Silicon usando el target `aarch64-apple-darwin` en el runner oficial de GitHub Actions `macos-14`.
-- La etiqueta del runner en GitHub Actions debe ser exactamente `macos-14`; nunca usar etiquetas no estándar como `macos-14-arm64-us-default`, runners Intel ni binarios universales/`lipo`/`x86_64-apple-darwin` en CI, scripts o releases.
+- Compilar **EXCLUSIVAMENTE** para Apple Silicon usando el target `aarch64-apple-darwin` en el runner oficial Arm64 de GitHub Actions `macos-15` (macOS 15 Arm64; `macos-14` está retirado y ya no está soportado).
+- La etiqueta del runner en GitHub Actions debe ser la etiqueta oficial Apple Silicon vigente (`macos-15`); nunca usar etiquetas no estándar como `macos-14-arm64-us-default`, runners Intel ni binarios universales/`lipo`/`x86_64-apple-darwin` en CI, scripts o releases.
 
 ### Compilación local y CI
 - Mantener soporte para Linux y Windows MSVC (`x86_64-pc-windows-msvc`).
