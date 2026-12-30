@@ -1077,6 +1077,7 @@ pub fn view<'a>(
     };
 
     let input_font_size = config.font.size.map_or(theme::TEXT_SIZE, f32::from);
+    let input_row_height = bottom_row_height(input_font_size);
 
     let left_nick_area: Option<Element<'a, Message>> =
         show_nick_btn.then(|| {
@@ -1165,7 +1166,8 @@ pub fn view<'a>(
                         .style(theme::text::secondary)
                         .font(font::PRIMARY.clone()),
                 )
-                .padding(padding::vertical(8).horizontal(14))
+                .height(Length::Fixed(input_row_height))
+                .padding(padding::horizontal(14))
                 .align_x(Alignment::Center)
                 .align_y(Alignment::Center);
 
@@ -1253,7 +1255,7 @@ pub fn view<'a>(
     )
     .width(Length::Fill)
     .height(Length::Fill)
-    .padding(padding::left(if terminal { 4 } else { 8 }).top(2))
+    .padding(padding::left(4))
     .align_x(Alignment::Start)
     .align_y(Alignment::Center);
 
@@ -1264,10 +1266,16 @@ pub fn view<'a>(
         Length::Fill
     };
 
+    let input_widget_padding_y = if terminal {
+        6.0
+    } else {
+        ((input_row_height - input_font_size * 1.375 - 4.0) / 2.0)
+            .max(6.0)
+    };
     let input_widget =
         container(iced::widget::stack![wrapped_input, placeholder_overlay])
             .width(input_width)
-            .padding(padding::vertical(6));
+            .padding(padding::vertical(input_widget_padding_y));
 
     let center_divider: Option<Element<'a, Message>> =
         split_active.then(|| {
@@ -1529,6 +1537,10 @@ pub fn view<'a>(
     base_content
 }
 
+fn bottom_row_height(input_font_size: f32) -> f32 {
+    (input_font_size * 1.2 + 21.0).round()
+}
+
 fn build_external_send_area<'a>(
     buffer_kind: InputBufferKind,
     state: &'a State,
@@ -1540,6 +1552,7 @@ fn build_external_send_area<'a>(
     sidebar_visible: bool,
 ) -> Element<'a, Message> {
     let yellow = iced::Color::from_rgb8(0xa6, 0x8c, 0x44);
+    let row_height = bottom_row_height(input_font_size);
     let is_winking = state.smiley_hovered || state.smiley_winking;
 
     if has_content && !state.chat_search_active {
@@ -1553,13 +1566,14 @@ fn build_external_send_area<'a>(
                 .font(font::PRIMARY.clone()),
         )
         .width(Length::Fill)
-        .padding(padding::vertical(8))
+        .height(Length::Fixed(row_height))
+        .padding(0)
         .align_x(Alignment::Center)
         .align_y(Alignment::Center);
 
         let send_btn = button(send_label)
             .width(Length::Fixed(send_button_width))
-            .height(Length::Shrink)
+            .height(Length::Fixed(row_height))
             .padding(0)
             .style(move |theme: &Theme, status| {
                 let base = theme::container::buffer_text_input(theme);
@@ -1715,7 +1729,7 @@ fn build_external_send_area<'a>(
         let b = button(
             container(icon_el)
                 .width(Length::Fill)
-                .height(Length::Fixed((input_font_size * 1.2 + 21.0).round()))
+                .height(Length::Fixed(row_height))
                 .align_x(Alignment::Center)
                 .align_y(Alignment::Center),
         )
@@ -1765,9 +1779,7 @@ fn build_external_send_area<'a>(
             let b = button(
                 container(icon_el)
                     .width(Length::Fill)
-                    .height(Length::Fixed(
-                        (input_font_size * 1.2 + 21.0).round(),
-                    ))
+                    .height(Length::Fixed(row_height))
                     .align_x(Alignment::Center)
                     .align_y(Alignment::Center),
             )
