@@ -316,6 +316,7 @@ pub enum Event {
     OpenInternalBuffer(buffer::Internal),
     SidebarAction(crate::screen::dashboard::sidebar::Message),
     ToggleSidebar,
+    ToggleSidebarVisibility,
     ToggleUserList,
     OpenServer(String),
     OpenServerStatus(Server),
@@ -2115,6 +2116,9 @@ impl Channel {
                     }
                     Some(input_view::Event::ToggleSidebar) => {
                         (command, Some(Event::ToggleSidebar))
+                    }
+                    Some(input_view::Event::ToggleSidebarVisibility) => {
+                        (command, Some(Event::ToggleSidebarVisibility))
                     }
                     Some(input_view::Event::ToggleUserList) => {
                         self.right_panel.mode = if self.right_panel.mode

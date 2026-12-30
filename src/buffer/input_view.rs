@@ -107,6 +107,7 @@ pub enum Event {
     ExitFocus,
     FocusAction(FocusAction),
     ToggleSidebar,
+    ToggleSidebarVisibility,
     ToggleUserList,
     TogglePanelConfig,
     TogglePanelEmojis,
@@ -148,6 +149,9 @@ pub enum Message {
     LeftHoldStart,
     LeftHoldCancel,
     LeftHoldTick(u64),
+    Btn2HoldStart,
+    Btn2HoldCancel,
+    Btn2HoldTick(u64),
     SendHoldStart,
     SendHoldCancel,
     SendHoldTick(u64),
@@ -1906,6 +1910,61 @@ fn build_external_send_area<'a>(
             .into()
     };
 
+    let sidebar_tri_btn =
+        |icon_el: Element<'a, Message>,
+         short_msg: Message|
+         -> Element<'a, Message> {
+            let base_btn = tri_btn(
+                icon_el,
+                short_msg.clone(),
+                Some(Message::ToggleBtn2Alt),
+            );
+            decorate(base_btn)
+                .update(
+                    move |pressed_at: &mut Option<Instant>,
+                          inner: &mut Element<'a, Message>,
+                          tree: &mut Tree,
+                          event: &iced::Event,
+                          layout: Layout,
+                          cursor: mouse::Cursor,
+                          renderer: &Renderer,
+                          shell: &mut Shell<'_, Message>,
+                          viewport: &iced::Rectangle| {
+                        if let event::Event::Mouse(
+                            mouse::Event::ButtonPressed {
+                                button: mouse::Button::Left,
+                                ..
+                            },
+                        ) = event
+                            && cursor.is_over(layout.bounds())
+                        {
+                            *pressed_at = Some(Instant::now());
+                            shell.publish(Message::Btn2HoldStart);
+                            return;
+                        }
+                        if let event::Event::Mouse(
+                            mouse::Event::ButtonReleased(mouse::Button::Left),
+                        ) = event
+                        {
+                            if let Some(at) = pressed_at.take() {
+                                if at.elapsed() < Duration::from_millis(450) {
+                                    shell.publish(Message::Btn2HoldCancel);
+                                    if cursor.is_over(layout.bounds()) {
+                                        shell.publish(short_msg.clone());
+                                    }
+                                }
+                            }
+                            return;
+                        }
+                        inner.as_widget_mut().update(
+                            tree, event, layout, cursor, renderer, shell,
+                            viewport,
+                        );
+                    },
+                )
+                .into()
+        };
+
     let panel_left = matches!(
         crate::screen::dashboard::load_panel_side(),
         crate::screen::dashboard::ButtonsSide::Left
@@ -1992,7 +2051,7 @@ fn build_external_send_area<'a>(
                 } else {
                     Message::TogglePanelBuffers
                 };
-                tri_btn(
+                sidebar_tri_btn(
                     text("#")
                         .size(input_font_size + 3.0)
                         .line_height(LineHeight::Relative(1.0))
@@ -2000,7 +2059,6 @@ fn build_external_send_area<'a>(
                         .style(theme::text::secondary)
                         .into(),
                     b2_msg,
-                    Some(Message::ToggleBtn2Alt),
                 )
             };
             if panel_left {
@@ -2066,7 +2124,7 @@ fn build_external_send_area<'a>(
                 } else {
                     Message::TogglePanelBuffers
                 };
-                tri_btn(
+                sidebar_tri_btn(
                     text("#")
                         .size(input_font_size + 3.0)
                         .line_height(LineHeight::Relative(1.0))
@@ -2074,7 +2132,6 @@ fn build_external_send_area<'a>(
                         .style(theme::text::secondary)
                         .into(),
                     b2_msg,
-                    Some(Message::ToggleBtn2Alt),
                 )
             };
 
@@ -2237,6 +2294,7 @@ pub struct State {
     recent_emojis: Vec<String>,
     smiley_hold_gen: u64,
     left_hold_gen: u64,
+    btn2_hold_gen: u64,
     send_hold_gen: u64,
     send_en_mode: bool,
     pub room_translate_active: bool,
@@ -2278,6 +2336,7 @@ impl Default for State {
             recent_emojis: load_recent_emojis(),
             smiley_hold_gen: 0,
             left_hold_gen: 0,
+            btn2_hold_gen: 0,
             send_hold_gen: 0,
             send_en_mode: false,
             room_translate_active: false,
@@ -2506,6 +2565,29 @@ impl State {
                     self.left_hold_gen = self.left_hold_gen.wrapping_add(1);
                     crate::screen::dashboard::toggle_emoticons_mode();
                     (Task::none(), None)
+                } else {
+                    (Task::none(), None)
+                }
+            }
+            Message::Btn2HoldStart => {
+                self.btn2_hold_gen = self.btn2_hold_gen.wrapping_add(1);
+                let generation = self.btn2_hold_gen;
+                (
+                    Task::perform(
+                        time::sleep(Duration::from_millis(450)),
+                        move |()| Message::Btn2HoldTick(generation),
+                    ),
+                    None,
+                )
+            }
+            Message::Btn2HoldCancel => {
+                self.btn2_hold_gen = self.btn2_hold_gen.wrapping_add(1);
+                (Task::none(), None)
+            }
+            Message::Btn2HoldTick(generation) => {
+                if self.btn2_hold_gen == generation {
+                    self.btn2_hold_gen = self.btn2_hold_gen.wrapping_add(1);
+                    (Task::none(), Some(Event::ToggleSidebarVisibility))
                 } else {
                     (Task::none(), None)
                 }

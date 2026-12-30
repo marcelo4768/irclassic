@@ -6347,6 +6347,9 @@ impl Dashboard {
                 self.toggle_sidebar();
                 return (Task::none(), None);
             }
+            buffer::Event::ToggleSidebarVisibility => {
+                return (self.toggle_sidebar_visibility(), None);
+            }
             buffer::Event::ToggleUserList => {
                 let currently_visible = pane
                     .buffer
@@ -7402,14 +7405,7 @@ impl Dashboard {
                     PS::CycleEmojis => Message::CycleGraphicalEmojisMode,
                     PS::CycleSend => Message::CycleSendButtonMode,
                     PS::ToggleSidebarVisibility => {
-                        let next_hidden = !self.side_menu.hidden;
-                        self.side_menu.hidden = next_hidden;
-                        if !next_hidden {
-                            self.side_menu.has_unread_pm = false;
-                        }
-                        self.last_changed = Some(Instant::now());
-                        let _ = set_sidebar_hidden_in_config(next_hidden);
-                        return (self.reload_config(), None);
+                        return (self.toggle_sidebar_visibility(), None);
                     }
                     PS::CycleSidebarOnlyPosition => {
                         let next_pos = match config.sidebar.position {
@@ -9506,6 +9502,17 @@ impl Dashboard {
     fn toggle_sidebar(&mut self) {
         self.side_menu.toggle_visibility();
         self.last_changed = Some(Instant::now());
+    }
+
+    fn toggle_sidebar_visibility(&mut self) -> Task<Message> {
+        let next_hidden = !self.side_menu.hidden;
+        self.side_menu.hidden = next_hidden;
+        if !next_hidden {
+            self.side_menu.has_unread_pm = false;
+        }
+        self.last_changed = Some(Instant::now());
+        let _ = set_sidebar_hidden_in_config(next_hidden);
+        self.reload_config()
     }
 
     fn open_command_bar(

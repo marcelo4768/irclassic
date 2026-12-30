@@ -88,6 +88,7 @@ pub enum Event {
     OpenBuffers(data::Server, Vec<(Target, BufferAction)>),
     OpenInternalBuffer(buffer::Internal),
     ToggleSidebar,
+    ToggleSidebarVisibility,
     ToggleUserList,
     OpenServer(String),
     OpenServerStatus(data::Server),
@@ -601,6 +602,9 @@ impl Buffer {
                         Event::SidebarAction(msg)
                     }
                     channel::Event::ToggleSidebar => Event::ToggleSidebar,
+                    channel::Event::ToggleSidebarVisibility => {
+                        Event::ToggleSidebarVisibility
+                    }
 
                     channel::Event::ToggleUserList => Event::ToggleUserList,
                     channel::Event::PanelSetting(ps) => Event::PanelSetting(ps),
@@ -701,6 +705,9 @@ impl Buffer {
                         Event::ToggleFullscreenWindow
                     }
                     server::Event::ToggleSidebar => Event::ToggleSidebar,
+                    server::Event::ToggleSidebarVisibility => {
+                        Event::ToggleSidebarVisibility
+                    }
                     server::Event::PanelSetting(ps) => Event::PanelSetting(ps),
                     server::Event::SaveAndReloadConfig => {
                         Event::SaveAndReloadConfig
@@ -798,6 +805,9 @@ impl Buffer {
                         Event::ToggleFullscreenWindow
                     }
                     query::Event::ToggleSidebar => Event::ToggleSidebar,
+                    query::Event::ToggleSidebarVisibility => {
+                        Event::ToggleSidebarVisibility
+                    }
                     query::Event::PanelSetting(ps) => Event::PanelSetting(ps),
                     query::Event::SaveAndReloadConfig => {
                         Event::SaveAndReloadConfig

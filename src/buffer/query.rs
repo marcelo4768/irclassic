@@ -203,6 +203,7 @@ pub enum Event {
     OpenInternalBuffer(buffer::Internal),
     SidebarAction(crate::screen::dashboard::sidebar::Message),
     ToggleSidebar,
+    ToggleSidebarVisibility,
     PanelSetting(super::right_panel::PanelSetting),
     SaveAndReloadConfig,
     OpenServer(String),
@@ -1796,6 +1797,9 @@ impl Query {
                     }
                     Some(input_view::Event::ToggleSidebar) => {
                         (command, Some(Event::ToggleSidebar))
+                    }
+                    Some(input_view::Event::ToggleSidebarVisibility) => {
+                        (command, Some(Event::ToggleSidebarVisibility))
                     }
                     Some(input_view::Event::OpenServer(server)) => {
                         (command, Some(Event::OpenServer(server)))
