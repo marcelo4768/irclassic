@@ -2310,6 +2310,7 @@ pub enum Message {
     RightSubviewMinimizeWindow,
     RightSubviewMaximizeWindow,
     RightSubviewToggleFullscreenWindow,
+    RightSubviewCloseWindow,
     WallpaperCycle,
     WallpaperOpenAction,
     WallpaperSelectImage,
@@ -5917,7 +5918,10 @@ impl Dashboard {
                 if self.is_fullscreen {
                     self.is_fullscreen = false;
                     return (
-                        window::toggle_fullscreen(),
+                        iced::window::set_mode(
+                            self.main_window(),
+                            iced::window::Mode::Windowed,
+                        ),
                         Some(Event::ToggleFullscreen),
                     );
                 }
@@ -5927,11 +5931,17 @@ impl Dashboard {
                 );
             }
             Message::RightSubviewToggleFullscreenWindow => {
-                self.is_fullscreen = !self.is_fullscreen;
+                if self.is_fullscreen {
+                    return (Task::none(), None);
+                }
+                self.is_fullscreen = true;
                 return (
                     window::toggle_fullscreen(),
                     Some(Event::ToggleFullscreen),
                 );
+            }
+            Message::RightSubviewCloseWindow => {
+                return (Task::none(), Some(Event::Exit));
             }
         }
 
@@ -7603,15 +7613,21 @@ impl Dashboard {
                 if self.is_fullscreen && window == self.main_window() {
                     self.is_fullscreen = false;
                     return (
-                        window::toggle_fullscreen(),
+                        iced::window::set_mode(
+                            window,
+                            iced::window::Mode::Windowed,
+                        ),
                         Some(Event::ToggleFullscreen),
                     );
                 }
                 return (iced::window::toggle_maximize(window), None);
             }
             buffer::Event::ToggleFullscreenWindow => {
+                if self.is_fullscreen {
+                    return (Task::none(), None);
+                }
                 if window == self.main_window() {
-                    self.is_fullscreen = !self.is_fullscreen;
+                    self.is_fullscreen = true;
                     return (
                         window::toggle_fullscreen(),
                         Some(Event::ToggleFullscreen),
@@ -11843,11 +11859,16 @@ impl Dashboard {
         )
         .on_press(RightSubviewMsg::DragWindow);
 
-        let max_btn = iced::widget::mouse_area(circle_btn(
-            "□",
-            RightSubviewMsg::MaximizeWindow,
-        ))
-        .on_right_press(RightSubviewMsg::ToggleFullscreenWindow);
+        let max_btn: Element<'a, RightSubviewMsg> = if self.is_fullscreen {
+            circle_btn("□", RightSubviewMsg::MaximizeWindow)
+        } else {
+            iced::widget::mouse_area(circle_btn(
+                "□",
+                RightSubviewMsg::MaximizeWindow,
+            ))
+            .on_right_press(RightSubviewMsg::ToggleFullscreenWindow)
+            .into()
+        };
 
         let buttons_side = load_buttons_side();
         let header_row = match buttons_side {
@@ -13140,9 +13161,7 @@ impl Dashboard {
             RightSubviewMsg::ToggleFullscreenWindow => {
                 Message::RightSubviewToggleFullscreenWindow
             }
-            RightSubviewMsg::CloseWindow => {
-                Message::Sidebar(sidebar::Message::QuitApplication)
-            }
+            RightSubviewMsg::CloseWindow => Message::RightSubviewCloseWindow,
             RightSubviewMsg::WallpaperImage => Message::WallpaperSelectImage,
             RightSubviewMsg::WallpaperColorInput(v) => {
                 Message::WallpaperColorChanged(v)

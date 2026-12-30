@@ -487,6 +487,7 @@ pub enum Message {
     AppearanceChange(appearance::Mode),
     Window(window::Id, window::Event),
     PanelResizeRelease,
+    ForceExit,
     DragWindow(window::Id),
     DragResizeWindow(window::Id, iced::window::Direction),
     WindowSettingsSaved(Result<(), window::Error>),
@@ -1557,6 +1558,12 @@ impl Halloy {
                 crate::buffer::right_panel::cancel_panel_resize();
                 Task::none()
             }
+            Message::ForceExit => {
+                if matches!(self.screen, Screen::Exit { .. }) {
+                    return iced::exit();
+                }
+                Task::none()
+            }
             Message::DragWindow(id) => {
                 return iced::window::drag(id);
             }
@@ -2027,10 +2034,12 @@ impl Halloy {
             struct CornerResize(iced::window::Direction);
 
             let corner_handle = |direction: iced::window::Direction,
-                                 cursor: iced::mouse::Interaction|
+                                 cursor: iced::mouse::Interaction,
+                                 width: f32,
+                                 height: f32|
              -> Element<'_, CornerResize> {
                 iced::widget::mouse_area(
-                    iced::widget::Space::new().width(16).height(16),
+                    iced::widget::Space::new().width(width).height(height),
                 )
                 .interaction(cursor)
                 .on_press(CornerResize(direction))
@@ -2043,11 +2052,15 @@ impl Halloy {
                         corner_handle(
                             iced::window::Direction::NorthWest,
                             iced::mouse::Interaction::ResizingDiagonallyDown,
+                            16.0,
+                            8.0,
                         ),
                         iced::widget::Space::new().width(Length::Fill),
                         corner_handle(
                             iced::window::Direction::NorthEast,
                             iced::mouse::Interaction::ResizingDiagonallyUp,
+                            16.0,
+                            8.0,
                         ),
                     ],
                     iced::widget::Space::new().height(Length::Fill),
@@ -2055,11 +2068,15 @@ impl Halloy {
                         corner_handle(
                             iced::window::Direction::SouthWest,
                             iced::mouse::Interaction::ResizingDiagonallyUp,
+                            16.0,
+                            16.0,
                         ),
                         iced::widget::Space::new().width(Length::Fill),
                         corner_handle(
                             iced::window::Direction::SouthEast,
                             iced::mouse::Interaction::ResizingDiagonallyDown,
+                            16.0,
+                            16.0,
                         ),
                     ],
                 ]
@@ -2464,7 +2481,13 @@ impl Halloy {
             return Task::none();
         }
 
-        let mut exit_tasks = vec![self.save_main_window_settings()];
+        let mut exit_tasks = vec![
+            self.save_main_window_settings(),
+            Task::perform(
+                tokio::time::sleep(Duration::from_millis(250)),
+                |_| Message::ForceExit,
+            ),
+        ];
 
         let dashboard_save_task =
             if let Screen::Dashboard(dashboard) = &mut self.screen {
