@@ -27,6 +27,8 @@ pub fn anchored_overlay<'a, Message: 'a>(
 #[derive(Debug, Clone, Copy)]
 pub enum Anchor {
     AboveTop,
+    AboveTopLeft,
+    AboveTopRight,
     BelowTopCentered,
 }
 
@@ -164,7 +166,9 @@ impl<Message> Widget<Message, Theme, Renderer>
 
         let (width, height) = match self.anchor {
             // From top of base to top of viewport
-            Anchor::AboveTop => (layout.bounds().width, position.y),
+            Anchor::AboveTop
+            | Anchor::AboveTopLeft
+            | Anchor::AboveTopRight => (layout.bounds().width, position.y),
             // From top of base to bottom of viewport
             Anchor::BelowTopCentered => (window.width, window.height),
         };
@@ -181,6 +185,38 @@ impl<Message> Widget<Message, Theme, Renderer>
         let translation = match self.anchor {
             // Overlay height + offset above the top
             Anchor::AboveTop => Vector::new(0.0, -(size.height + self.offset)),
+            // Left-aligned above the top, clamped to the viewport horizontally
+            Anchor::AboveTopLeft => {
+                let mut x = 0.0;
+
+                let left = position.x + x;
+                if left < viewport.x {
+                    x += viewport.x - left;
+                }
+                let right = position.x + x + size.width;
+                let viewport_right = viewport.x + viewport.width;
+                if right > viewport_right {
+                    x -= right - viewport_right;
+                }
+
+                Vector::new(x, -(size.height + self.offset))
+            }
+            // Right-aligned above the top, clamped to the viewport horizontally
+            Anchor::AboveTopRight => {
+                let mut x = layout.bounds().width - size.width;
+
+                let left = position.x + x;
+                if left < viewport.x {
+                    x += viewport.x - left;
+                }
+                let right = position.x + x + size.width;
+                let viewport_right = viewport.x + viewport.width;
+                if right > viewport_right {
+                    x -= right - viewport_right;
+                }
+
+                Vector::new(x, -(size.height + self.offset))
+            }
             // Offset below the top and centered, pushed up just enough to stay
             // within the viewport when it would overflow the bottom edge.
             Anchor::BelowTopCentered => {

@@ -1660,6 +1660,10 @@ struct PendingBubbleReaction {
 }
 
 impl State {
+    pub fn pane_height(&self) -> f32 {
+        self.pane_size.height
+    }
+
     pub fn cancel_pending_reaction(&mut self) {
         self.pending_reaction_bubble = None;
     }

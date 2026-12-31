@@ -43,6 +43,7 @@ pub fn message_content<'a, M: 'a + std::clone::Clone>(
         nick_prefix_to_strip,
         config,
         None,
+        true,
     )
 }
 
@@ -82,6 +83,51 @@ pub fn with_context<'a, T: Copy + 'a, M: 'a + std::clone::Clone>(
         nick_prefix_to_strip,
         config,
         focused_fragment_index,
+        true,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn with_context_non_selectable<'a, T: Copy + 'a, M: 'a + std::clone::Clone>(
+    content: &'a message::Content,
+    hidden_fragments: &[usize],
+    server: &'a Server,
+    registry: &'a dyn metadata::Registry,
+    chantypes: &[char],
+    casemapping: isupport::CaseMap,
+    theme: &'a Theme,
+    on_link: impl Fn(message::Link) -> M + 'a,
+    default_link: Option<(message::Link, bool)>,
+    style: impl Fn(&Theme) -> selectable_text::Style + 'a,
+    font_style: impl Fn(&Theme) -> Option<FontStyle>,
+    color_transformation: Option<impl Fn(Color) -> Color>,
+    _link_entries: impl Fn(&message::Link) -> Vec<T> + 'a,
+    _entry: impl Fn(&message::Link, T, Length) -> Element<'a, M> + 'a,
+    nick_prefix_to_strip: Option<&str>,
+    config: &Config,
+    focused_fragment_index: Option<usize>,
+) -> Element<'a, M> {
+    message_content_impl::<T, M>(
+        content,
+        hidden_fragments,
+        server,
+        registry,
+        chantypes,
+        casemapping,
+        theme,
+        on_link,
+        default_link,
+        style,
+        font_style,
+        color_transformation,
+        Option::<(
+            fn(&message::Link) -> Vec<T>,
+            fn(&message::Link, T, Length) -> Element<'a, M>,
+        )>::None,
+        nick_prefix_to_strip,
+        config,
+        focused_fragment_index,
+        false,
     )
 }
 
@@ -106,6 +152,7 @@ fn message_content_impl<'a, T: Copy + 'a, M: 'a + std::clone::Clone>(
     nick_prefix_to_strip: Option<&str>,
     config: &Config,
     focused_fragment_index: Option<usize>,
+    selectable: bool,
 ) -> Element<'a, M> {
     let text_size = config.font.size.map_or(theme::TEXT_SIZE, f32::from);
     let line_height = theme::line_height(&config.font);
@@ -167,12 +214,13 @@ fn message_content_impl<'a, T: Copy + 'a, M: 'a + std::clone::Clone>(
                     spans,
                 )
                 .on_link(on_link)
+                .selectable(selectable)
                 .size(text_size)
                 .line_height(line_height)
                 .font_maybe(font_style(theme).map(font::get))
                 .style(style)
                 .into()
-            } else {
+            } else if selectable {
                 let selectable_text = selectable_text(display_text)
                     .size(text_size)
                     .line_height(line_height)
@@ -187,6 +235,26 @@ fn message_content_impl<'a, T: Copy + 'a, M: 'a + std::clone::Clone>(
                         .into()
                 } else {
                     selectable_text.into()
+                }
+            } else {
+                let plain_text = iced::widget::text(display_text)
+                    .size(text_size)
+                    .font(font::PRIMARY.clone())
+                    .line_height(line_height)
+                    .style(move |theme: &Theme| {
+                        iced::widget::text::Style {
+                            color: style(theme).color,
+                        }
+                    });
+
+                if let Some((default_link, _)) = default_link {
+                    button(plain_text)
+                        .style(theme::button::bare)
+                        .padding(0)
+                        .on_press(on_link(default_link))
+                        .into()
+                } else {
+                    plain_text.into()
                 }
             }
         }
@@ -475,6 +543,7 @@ fn message_content_impl<'a, T: Copy + 'a, M: 'a + std::clone::Clone>(
                     .collect::<Vec<_>>(),
             )
             .on_link(on_link)
+            .selectable(selectable)
             .size(text_size)
             .line_height(line_height)
             .font_maybe(font_style(theme).map(font::get))
@@ -494,6 +563,7 @@ fn message_content_impl<'a, T: Copy + 'a, M: 'a + std::clone::Clone>(
             ];
 
             selectable_rich_text::<M, message::Link, T, Theme, Renderer>(spans)
+                .selectable(selectable)
                 .size(text_size)
                 .line_height(line_height)
                 .style(style)

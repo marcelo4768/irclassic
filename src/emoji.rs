@@ -22,6 +22,186 @@ pub fn matching_emojis(query: &str) -> Vec<&'static emojis::Emoji> {
         .collect()
 }
 
+const SPANISH_EMOJI_TERMS: &[(&str, &[&str])] = &[
+    ("amor", &["heart", "love"]),
+    ("corazon", &["heart"]),
+    ("feliz", &["smile", "grin", "happy", "joy"]),
+    ("alegre", &["smile", "grin", "happy", "joy"]),
+    ("risa", &["laugh", "joy", "grin"]),
+    ("sonrisa", &["smile"]),
+    ("triste", &["sad", "cry", "pensive", "disappointed"]),
+    ("llorar", &["cry", "sob"]),
+    ("llanto", &["cry"]),
+    ("enojado", &["angry", "rage"]),
+    ("enfadado", &["angry", "rage"]),
+    ("sorpresa", &["surprised", "astonished"]),
+    ("asustado", &["fear", "scream"]),
+    ("dormir", &["sleep", "zzz"]),
+    ("sueno", &["sleep", "zzz"]),
+    ("beso", &["kiss"]),
+    ("abrazo", &["hug"]),
+    ("mano", &["hand", "wave", "thumbs"]),
+    ("pulgar", &["thumbs"]),
+    ("ojo", &["eye"]),
+    ("fuego", &["fire", "flame"]),
+    ("estrella", &["star"]),
+    ("sol", &["sun"]),
+    ("luna", &["moon"]),
+    ("nube", &["cloud"]),
+    ("lluvia", &["rain"]),
+    ("nieve", &["snow", "snowflake"]),
+    ("agua", &["water", "droplet"]),
+    ("flor", &["flower", "rose", "blossom"]),
+    ("arbol", &["tree"]),
+    ("perro", &["dog"]),
+    ("gato", &["cat"]),
+    ("raton", &["mouse"]),
+    ("oso", &["bear"]),
+    ("pajaro", &["bird"]),
+    ("pez", &["fish"]),
+    ("caballo", &["horse"]),
+    ("vaca", &["cow"]),
+    ("oveja", &["sheep"]),
+    ("mono", &["monkey"]),
+    ("comida", &["food", "eat"]),
+    ("hamburguesa", &["hamburger"]),
+    ("pizza", &["pizza"]),
+    ("cafe", &["coffee"]),
+    ("cerveza", &["beer"]),
+    ("vino", &["wine"]),
+    ("fruta", &["fruit", "apple", "banana", "cherry"]),
+    ("manzana", &["apple"]),
+    ("platano", &["banana"]),
+    ("pastel", &["cake", "birthday"]),
+    ("regalo", &["gift", "present"]),
+    ("dinero", &["money", "dollar"]),
+    ("coche", &["car", "automobile"]),
+    ("auto", &["car"]),
+    ("avion", &["airplane", "plane"]),
+    ("tren", &["train"]),
+    ("barco", &["ship", "boat"]),
+    ("casa", &["house", "home"]),
+    ("edificio", &["building"]),
+    ("musica", &["music", "musical"]),
+    ("reloj", &["clock", "watch"]),
+    ("telefono", &["phone", "telephone"]),
+    ("computadora", &["computer", "laptop"]),
+    ("libro", &["book"]),
+    ("lapiz", &["pencil"]),
+    ("correo", &["email", "envelope", "mail"]),
+    ("mensaje", &["speech", "message"]),
+    ("bandera", &["flag"]),
+    ("check", &["check"]),
+    ("equis", &["cross"]),
+    ("prohibido", &["prohibited", "no entry"]),
+    ("peligro", &["warning"]),
+    ("basura", &["wastebasket", "trash"]),
+    ("herramienta", &["tool", "wrench", "hammer"]),
+    ("llave", &["key"]),
+    ("candado", &["lock"]),
+    ("fiesta", &["party", "celebrate"]),
+    ("enfermo", &["sick", "thermometer"]),
+    ("guino", &["wink"]),
+    ("lengua", &["tongue"]),
+    ("pensando", &["thinking"]),
+    ("serio", &["neutral"]),
+    ("dormido", &["sleeping"]),
+    ("muerto", &["skull"]),
+    ("fantasma", &["ghost"]),
+    ("robot", &["robot"]),
+    ("extraterrestre", &["alien"]),
+    ("payaso", &["clown"]),
+    ("diablo", &["imp", "devil"]),
+    ("angel", &["angel"]),
+    ("cara", &["face"]),
+    ("persona", &["person"]),
+    ("hombre", &["man"]),
+    ("mujer", &["woman"]),
+    ("nino", &["child", "boy", "girl"]),
+    ("familia", &["family"]),
+    ("pareja", &["couple", "hearts"]),
+    ("animal", &["animal"]),
+    ("viaje", &["travel", "airplane", "map"]),
+    ("deporte", &["sport", "soccer", "ball"]),
+    ("futbol", &["soccer"]),
+    ("balon", &["ball"]),
+    ("trofeo", &["trophy"]),
+    ("medalla", &["medal"]),
+    ("corona", &["crown"]),
+    ("joya", &["gem"]),
+    ("camara", &["camera"]),
+    ("foto", &["camera", "photo"]),
+    ("video", &["camera", "video"]),
+    ("juego", &["game"]),
+    ("carta", &["card", "playing"]),
+    ("idioma", &["speech"]),
+    ("simbolo", &["symbol"]),
+    ("signo", &["sign"]),
+    ("advertencia", &["warning"]),
+    ("reciclaje", &["recycle"]),
+    ("paz", &["peace"]),
+    ("oracion", &["folded hands"]),
+    ("gracias", &["folded hands"]),
+    ("si", &["check"]),
+    ("no", &["cross", "prohibited"]),
+];
+
+fn normalize_search_text(input: &str) -> String {
+    input
+        .trim()
+        .trim_matches(':')
+        .to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'ä' | 'â' | 'ã' => 'a',
+            'é' | 'è' | 'ë' | 'ê' => 'e',
+            'í' | 'ì' | 'ï' | 'î' => 'i',
+            'ó' | 'ò' | 'ö' | 'ô' | 'õ' => 'o',
+            'ú' | 'ù' | 'ü' | 'û' => 'u',
+            'ñ' => 'n',
+            'ç' => 'c',
+            other => other,
+        })
+        .collect()
+}
+
+pub fn matching_emojis_bilingual(query: &str) -> Vec<&'static emojis::Emoji> {
+    let normalized = normalize_search_text(query);
+    if normalized.is_empty() {
+        return emojis::iter().collect();
+    }
+
+    let mut seen = HashSet::new();
+    let mut results = Vec::new();
+
+    let mut add_matches = |matches: Vec<SearchMatch>| {
+        for matched in matches {
+            if seen.insert(matched.emoji.as_str()) {
+                results.push(matched.emoji);
+            }
+        }
+    };
+
+    add_matches(search_matches(&normalized));
+
+    for (spanish, english_terms) in SPANISH_EMOJI_TERMS {
+        let spanish = normalize_search_text(spanish);
+        let spanish_len = spanish.chars().count();
+        let matches_term = normalized == spanish
+            || (spanish_len > 2 && normalized.contains(&spanish))
+            || (spanish_len > 2
+                && normalized.chars().count() >= 2
+                && spanish.starts_with(&normalized));
+        if matches_term {
+            for term in *english_terms {
+                add_matches(search_matches(&normalize_search_text(term)));
+            }
+        }
+    }
+
+    results
+}
+
 pub fn matching_shortcodes(query: &str) -> Vec<String> {
     search_matches(query)
         .into_iter()

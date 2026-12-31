@@ -1275,6 +1275,50 @@ pub fn user<'a>(
         theme,
         click,
         entries,
+        false,
+    )
+}
+
+pub fn user_selectable<'a>(
+    content: impl Into<Element<'a, Message>>,
+    server: &'a Server,
+    prefix: &'a [isupport::PrefixMap],
+    channel: Option<&'a target::Channel>,
+    registry: &'a dyn metadata::Registry,
+    previews: &'a preview::Collection,
+    user: &'a User,
+    current_user: Option<&'a User>,
+    our_user: Option<&'a User>,
+    relayed_by: Option<&'a Nick>,
+    config: &'a Config,
+    theme: &'a Theme,
+    click: &'a NicknameClickAction,
+) -> Element<'a, Message> {
+    let entries = Entry::user_list(
+        channel.is_some(),
+        current_user,
+        our_user,
+        config.file_transfer.enabled,
+        has_user_metadata(user, registry, config),
+        relayed_by,
+        false,
+    );
+
+    user_with_entries(
+        content,
+        server,
+        prefix,
+        channel,
+        registry,
+        previews,
+        user,
+        current_user,
+        relayed_by,
+        config,
+        theme,
+        click,
+        entries,
+        true,
     )
 }
 
@@ -1303,6 +1347,7 @@ pub fn rerouted_message_user<'a>(
         theme,
         click,
         vec![Entry::Whois],
+        false,
     )
 }
 
@@ -1320,6 +1365,7 @@ fn user_with_entries<'a>(
     theme: &'a Theme,
     _click: &'a NicknameClickAction,
     entries: Vec<Entry>,
+    select_on_click: bool,
 ) -> Element<'a, Message> {
     let srv_open = server.clone();
     let query_target = target::Query::from(user).into_target();
@@ -1382,6 +1428,10 @@ fn user_with_entries<'a>(
                                 shell.publish(Message::PrependNickname(
                                     nick_prepend.clone(),
                                 ));
+                            } else if select_on_click {
+                                shell.publish(Message::SelectNick(
+                                    nick_prepend.clone(),
+                                ));
                             } else {
                                 shell.publish(Message::OpenTarget(
                                     srv_open.clone(),
@@ -1415,6 +1465,19 @@ fn user_with_entries<'a>(
                             nick_ignore.clone(),
                         ));
                         shell.capture_event();
+                    }
+                }
+                iced::Event::Mouse(mouse::Event::ButtonPressed {
+                    button: mouse::Button::Right,
+                    ..
+                }) => {
+                    if select_on_click
+                        && cursor.is_over(layout.bounds())
+                        && !shell.is_event_captured()
+                    {
+                        shell.publish(Message::SelectNickOnly(
+                            nick_prepend.clone(),
+                        ));
                     }
                 }
                 _ => {}

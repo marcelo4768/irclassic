@@ -126,6 +126,7 @@ pub enum Event {
     DragWindow,
     ResizeRightPanel(f32),
     Close,
+    DisableTopicBar,
     PanelSetting(right_panel::PanelSetting),
     FilehostUpload {
         server: data::Server,
@@ -614,6 +615,9 @@ impl Buffer {
                     }
 
                     channel::Event::ToggleUserList => Event::ToggleUserList,
+                    channel::Event::DisableTopicBar => {
+                        Event::DisableTopicBar
+                    }
                     channel::Event::PanelSetting(ps) => Event::PanelSetting(ps),
                     channel::Event::SaveAndReloadConfig => {
                         Event::SaveAndReloadConfig
@@ -1856,7 +1860,22 @@ impl Buffer {
     }
 
     pub fn has_selected_nick(&self) -> bool {
-        matches!(self, Buffer::Channel(state) if state.selected_nick.is_some())
+        matches!(
+            self,
+            Buffer::Channel(state)
+                if state.selected_nick.is_some()
+                    && state.right_panel.mode == right_panel::Mode::NickList
+        )
+    }
+
+    pub fn is_user_list_focused(&self) -> bool {
+        matches!(
+            self,
+            Buffer::Channel(state)
+                if state.selected_nick.is_some()
+                    && state.right_panel.mode == right_panel::Mode::NickList
+                    && state.right_panel.user_list_focused
+        )
     }
 
     pub fn in_focus_mode(&self) -> bool {

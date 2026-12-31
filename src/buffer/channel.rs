@@ -12,6 +12,8 @@ use data::server::Server;
 use data::target::{self, Target};
 use data::user::{ChannelUsers, Nick};
 use data::{Config, Image, Preview, User, message};
+use iced::advanced::widget as advanced_widget;
+use iced::advanced::widget::operation::focusable;
 use iced::widget::{Space, button, column, container, row, stack, text};
 use iced::{Alignment, Length, Size, Task, padding};
 
@@ -66,6 +68,7 @@ pub enum Message {
     BlurNickListSearch,
     NickListSearchTab,
     TopicHoldTick(u64),
+    TopicDragHoldTick(u64),
     TopicScroll(f32),
     ToggleTerminalRightPanel,
     TerminalZoneEnter(u8),
@@ -75,9 +78,6 @@ pub enum Message {
     GraphicalInboxHoverEnter,
     GraphicalInboxHoverExit,
     GraphicalInboxHideAfterDelay(u64),
-    GraphicalTopicHoverEnter,
-    GraphicalTopicHoverExit,
-    GraphicalTopicHideAfterDelay(u64),
 }
 fn terminal_text_style() -> iced::widget::text::Style {
     iced::widget::text::Style {
@@ -322,6 +322,7 @@ fn terminal_send_corner_box<'a>() -> Element<'a, Message> {
 
 pub enum Event {
     DisconnectServer(Server),
+    DisableTopicBar,
     PanelSetting(super::right_panel::PanelSetting),
     SaveAndReloadConfig,
     ContextMenu(context_menu::Event),
@@ -513,27 +514,13 @@ pub fn view<'a>(
     .width(Length::FillPortion(2))
     .height(Length::Fill);
 
-    let graphical_topic_mode =
-        crate::screen::dashboard::load_graphical_topic_mode();
-    let graphical_topic_auto = !terminal
-        && matches!(
-            graphical_topic_mode,
-            crate::screen::dashboard::ZoneMode
-::Auto
-        );
     let show_graphical_topic = if terminal {
         true
     } else {
-        match graphical_topic_mode {
-            crate::screen::dashboard::ZoneMode
-::On => true,
-            crate::screen::dashboard::ZoneMode
-::Auto => {
-                state.graphical_topic_visible || state.topic_expanded
-            }
-            crate::screen::dashboard::ZoneMode
-::Off => false,
-        }
+        matches!(
+            crate::screen::dashboard::load_graphical_topic_mode(),
+            crate::screen::dashboard::TopicMode::On
+        )
     };
 
     let maybe_topic = show_graphical_topic
@@ -541,7 +528,6 @@ pub fn view<'a>(
             topic(
                 state,
                 clients,
-                !show_right_panel,
                 users,
                 our_user,
                 settings,
@@ -672,6 +658,8 @@ pub fn view<'a>(
             theme,
             filehost_url,
             sidebar.effective_right_panel_width(config),
+            state.selected_nick.is_some()
+                && state.right_panel.mode == super::right_panel::Mode::NickList,
         )
         .map(Message::InputView)
     });
@@ -697,14 +685,10 @@ pub fn view<'a>(
         let inbox_mode = load_graphical_inbox_mode
 ();
 
-        let topic_visible = match topic_mode {
-            ZoneMode
-::On => true,
-            ZoneMode
-::Auto => state.term_zone_visible[0],
-            ZoneMode
-::Off => false,
-        };
+        let topic_visible = matches!(
+            topic_mode,
+            crate::screen::dashboard::TopicMode::On
+        );
         let buttons_visible = match buttons_mode {
             ZoneMode
 ::On => true,
@@ -1018,7 +1002,6 @@ pub fn view<'a>(
             .height(Length::Fill)
             .spacing(0)
             .into();
-        let z0_vis = state.term_zone_visible[0];
         let z1_vis = state.term_zone_visible[1];
         let z2_vis = state.term_zone_visible[2];
         let z3_vis = state.term_zone_visible[3];
@@ -1046,11 +1029,7 @@ pub fn view<'a>(
                         let in_top_h = position.y <= b.y + 60.0;
                         let in_bot_h = position.y >= b.y + b.height - 60.0;
                         let cur = [
-                            // 0: Topic (franja superior izquierda)
-                            topic_mode == ZoneMode
-::Auto
-                                && in_top_h
-                                && !in_right_col,
+                            false,
                             // 1: Buttons (esquina superior derecha)
                             buttons_mode == ZoneMode
 ::Auto
@@ -1065,7 +1044,7 @@ pub fn view<'a>(
                                 == crate::screen::dashboard::InboxMode::Auto
                                 && in_bot_h,
                         ];
-                        let vis = [z0_vis, z1_vis, z2_vis, z3_vis];
+                        let vis = [false, z1_vis, z2_vis, z3_vis];
                         for idx in 0..4 {
                             if cur[idx] != last_inside[idx] {
                                 last_inside[idx] = cur[idx];
@@ -1140,16 +1119,6 @@ pub fn view<'a>(
         messages.into()
     };
 
-    let messages_with_topic: Element<'a, Message> =
-        if let Some(topic_banner) = maybe_topic {
-            column![topic_banner, messages_area_graphical]
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .into()
-        } else {
-            messages_area_graphical
-        };
-
     let show_chat_line = crate::screen::dashboard::load_chat_border_line()
         || matches!(
             crate::screen::dashboard::load_wallpaper_mode(),
@@ -1176,9 +1145,9 @@ pub fn view<'a>(
                     .border_radius(24.0)
                     .width(Length::Fill)
                     .height(Length::Fill);
-                    stack![bg_img, messages_with_topic].into()
+                    stack![bg_img, messages_area_graphical].into()
                 } else {
-                    messages_with_topic
+                    messages_area_graphical
                 };
 
                 container(
@@ -1211,7 +1180,7 @@ pub fn view<'a>(
 
                 if chat_only || show_chat_line {
                     container(
-                        container(messages_with_topic)
+                        container(messages_area_graphical)
                             .width(Length::Fill)
                             .height(Length::Fill)
                             .clip(true)
@@ -1232,7 +1201,7 @@ pub fn view<'a>(
                     .padding(padding::top(8).bottom(0))
                     .into()
                 } else {
-                    container(messages_with_topic)
+                    container(messages_area_graphical)
                         .width(Length::Fill)
                         .height(Length::Fill)
                         .into()
@@ -1242,7 +1211,7 @@ pub fn view<'a>(
             | crate::screen::dashboard::WallpaperMode::None => {
                 if show_chat_line {
                     container(
-                        container(messages_with_topic)
+                        container(messages_area_graphical)
                             .width(Length::Fill)
                             .height(Length::Fill)
                             .clip(true)
@@ -1256,7 +1225,7 @@ pub fn view<'a>(
                     .padding(padding::top(8).bottom(0))
                     .into()
                 } else {
-                    container(messages_with_topic)
+                    container(messages_area_graphical)
                         .width(Length::Fill)
                         .height(Length::Fill)
                         .into()
@@ -1264,93 +1233,161 @@ pub fn view<'a>(
             }
         };
 
-    let buttons_overlay: Element<'a, Message> = super::right_panel::view(
-        &state.right_panel,
-        true,
-        buttons_in_sidebar,
-        show_text_input,
-        super::right_panel::ActiveContext::Channel {
-            server,
-            channel,
-            prefix,
-            registry: clients.get_registry(server),
-            previews: previews.collection(),
-            users,
-            our_user,
-            selected_nick: state.selected_nick.as_ref(),
-        },
-        state.input_view.recent_emojis(),
-        clients,
-        models,
-        sidebar,
-        config,
-        theme,
-    )
-    .map(Message::RightPanel);
-
     let panel_side = crate::screen::dashboard::load_panel_side();
-    let buttons_visible = !matches!(
-        crate::screen::dashboard::load_graphical_buttons_mode(),
+    let buttons_side = crate::screen::dashboard::load_buttons_side();
+    let graphical_buttons_mode =
+        crate::screen::dashboard::load_graphical_buttons_mode();
+    let buttons_off = matches!(
+        graphical_buttons_mode,
         crate::screen::dashboard::ZoneMode::Off
     );
-    let reserve_chat_header = !buttons_in_sidebar && buttons_visible;
-    let chat_area: Element<'a, Message> = if reserve_chat_header {
+    let panel_width = sidebar.effective_right_panel_width(config);
+    let controls_height =
+        super::right_panel::window_controls_bubble_height(config);
+    let controls_on_panel_side =
+        !buttons_in_sidebar && !buttons_off && buttons_side == panel_side;
+    let controls_opposite_side =
+        !buttons_in_sidebar && !buttons_off && buttons_side != panel_side;
+
+    let side_panel: Element<'a, Message> = if show_right_panel {
+        active_right_panel
+            .unwrap_or_else(|| Space::new().width(Length::Fill).height(Length::Fill).into())
+    } else {
+        Space::new().width(Length::Fill).height(Length::Fill).into()
+    };
+    let side_panel_base = container(side_panel)
+        .width(Length::Fill)
+        .height(Length::Fill);
+
+    let panel_side_column: Element<'a, Message> = if controls_on_panel_side {
+        let bubble =
+            super::right_panel::window_controls_bubble(sidebar, config, false)
+                .map(Message::RightPanel);
+        let controls_layer = container(
+            container(bubble)
+                .width(Length::Fill)
+                .height(Length::Fixed(controls_height)),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(padding::top(8))
+        .align_y(iced::Alignment::Start);
+        stack![side_panel_base, controls_layer]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+    } else {
+        side_panel_base.into()
+    };
+    let panel_side_column = container(panel_side_column)
+        .width(Length::Fixed(panel_width))
+        .height(Length::Fill);
+
+    let topic_padding = match (panel_side, controls_opposite_side, buttons_side) {
+        (
+            crate::screen::dashboard::ButtonsSide::Right,
+            true,
+            crate::screen::dashboard::ButtonsSide::Left,
+        ) => padding::top(8).left(panel_width + 8.0).right(4),
+        (
+            crate::screen::dashboard::ButtonsSide::Left,
+            true,
+            crate::screen::dashboard::ButtonsSide::Right,
+        ) => padding::top(8).right(panel_width + 8.0).left(4),
+        (
+            crate::screen::dashboard::ButtonsSide::Right,
+            false,
+            _,
+        ) => padding::top(8).right(4),
+        (
+            crate::screen::dashboard::ButtonsSide::Left,
+            false,
+            _,
+        ) => padding::top(8).left(4),
+        _ => padding::top(8),
+    };
+
+    let central_column: Element<'a, Message> = if let Some(topic_bar) = maybe_topic
+    {
+        if state.topic_collapsed {
+            let topic_overlay = container(
+                container(topic_bar)
+                    .width(Length::Fill)
+                    .padding(topic_padding),
+            )
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_y(iced::Alignment::Start);
+            stack![
+                container(chat_area)
+                    .width(Length::Fill)
+                    .height(Length::Fill),
+                topic_overlay,
+            ]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+        } else {
+            column![
+                container(topic_bar)
+                    .width(Length::Fill)
+                    .padding(topic_padding),
+                container(chat_area)
+                    .width(Length::Fill)
+                    .height(Length::Fill),
+            ]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+        }
+    } else {
         container(chat_area)
             .width(Length::Fill)
             .height(Length::Fill)
-            .padding(padding::top(
-                crate::buffer::right_panel::window_controls_overlay_height(
-                    config,
-                ),
-            ))
             .into()
-    } else {
-        chat_area
-    };
-    let subview_pw = sidebar.effective_right_panel_width(config);
-    let base_content: Element<'a, Message> = match (
-        show_right_panel,
-        active_right_panel,
-        panel_side,
-    ) {
-        (
-            true,
-            Some(panel_widget),
-            crate::screen::dashboard::ButtonsSide::Left,
-        ) => row![panel_widget, chat_area]
-            .spacing(4)
-            .height(Length::Fill)
-            .padding(padding::left(8).right(8))
-            .into(),
-        (
-            true,
-            Some(panel_widget),
-            crate::screen::dashboard::ButtonsSide::Right,
-        ) => row![chat_area, panel_widget]
-            .spacing(4)
-            .height(Length::Fill)
-            .padding(padding::left(8).right(8))
-            .into(),
-        _ if crate::screen::dashboard::is_right_subview_open() => {
-            row![chat_area, Space::new().width(Length::Fixed(subview_pw))]
-                .spacing(4)
-                .height(Length::Fill)
-                .padding(padding::left(8).right(8))
-                .into()
-        }
-        _ => row![chat_area]
-            .height(Length::Fill)
-            .padding(padding::left(8).right(8))
-            .into(),
     };
 
-    let content: Element<'a, Message> = if buttons_in_sidebar {
-        base_content
-    } else {
-        stack![base_content, buttons_overlay]
+    let upper_base: Element<'a, Message> = match panel_side {
+        crate::screen::dashboard::ButtonsSide::Left => {
+            row![panel_side_column, central_column]
+        }
+        crate::screen::dashboard::ButtonsSide::Right => {
+            row![central_column, panel_side_column]
+        }
+    }
+    .spacing(4)
+    .width(Length::Fill)
+    .height(Length::Fill)
+    .padding(padding::left(8).right(8))
+    .into();
+
+    let content: Element<'a, Message> = if controls_opposite_side {
+        let bubble =
+            super::right_panel::window_controls_bubble(sidebar, config, false)
+                .map(Message::RightPanel);
+        let controls_layer = container(
+            container(bubble)
+                .width(Length::Fixed(panel_width))
+                .height(Length::Fixed(controls_height)),
+        )
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(padding::top(8).left(8).right(8))
+        .align_x(match buttons_side {
+            crate::screen::dashboard::ButtonsSide::Left => {
+                iced::Alignment::Start
+            }
+            crate::screen::dashboard::ButtonsSide::Right => {
+                iced::Alignment::End
+            }
+        })
+        .align_y(iced::Alignment::Start);
+        stack![upper_base, controls_layer]
             .width(Length::Fill)
             .height(Length::Fill)
             .into()
+    } else {
+        upper_base
     };
 
     let body: Element<Message> =
@@ -1374,7 +1411,6 @@ pub fn view<'a>(
                 .into()
         };
 
-    let panel_width = sidebar.effective_right_panel_width(config);
     let is_left_panel = matches!(
         panel_side,
         crate::screen::dashboard::ButtonsSide::Left
@@ -1385,24 +1421,16 @@ pub fn view<'a>(
         crate::screen::dashboard::InboxMode::Auto
     );
     let inbox_currently_visible = state.graphical_inbox_visible;
-    let topic_currently_visible = state.graphical_topic_visible;
 
     let root = container(body).width(Length::Fill).height(Length::Fill);
 
-    if !effective_panel_auto_hide
-        && !graphical_inbox_auto
-        && !graphical_topic_auto
-    {
+    if !effective_panel_auto_hide && !graphical_inbox_auto {
         return root.into();
     }
 
     decorate(root)
         .update(
-            move |last_state: &mut (
-                Option<bool>,
-                Option<bool>,
-                Option<bool>,
-            ),
+            move |last_state: &mut (Option<bool>, Option<bool>),
                   inner: &mut Element<'a, Message>,
                   tree: &mut iced::advanced::widget::Tree,
                   event: &iced::Event,
@@ -1454,25 +1482,96 @@ pub fn view<'a>(
                             }
                         }
                     }
-
-                    if graphical_topic_auto {
-                        let inside_topic_y = position.y <= bounds.y + 52.0;
-
-                        if last_state.2 != Some(inside_topic_y) {
-                            last_state.2 = Some(inside_topic_y);
-                            if inside_topic_y && !topic_currently_visible {
-                                shell
-                                    .publish(Message::GraphicalTopicHoverEnter);
-                            } else if !inside_topic_y && topic_currently_visible
-                            {
-                                shell.publish(Message::GraphicalTopicHoverExit);
-                            }
-                        }
-                    }
                 }
             },
         )
         .into()
+}
+
+fn visible_channel_nicks(
+    server: &Server,
+    target: &target::Channel,
+    query_lower: &str,
+    clients: &client::Map,
+) -> Vec<Nick> {
+    clients
+        .get_channel_users(server, target)
+        .into_iter()
+        .flatten()
+        .filter(|u| {
+            query_lower.is_empty()
+                || u.nickname()
+                    .as_str()
+                    .to_ascii_lowercase()
+                    .contains(query_lower)
+        })
+        .map(|u| u.nickname().clone())
+        .collect()
+}
+
+fn nicklist_scroll_task(
+    right_panel: &mut super::right_panel::State,
+    index: usize,
+    total: usize,
+    config: &Config,
+    pane_height: f32,
+) -> Task<Message> {
+    let estimated_row_height = super::right_panel::user_row_height(config);
+    let estimated_stride = super::right_panel::user_list_item_stride(config);
+    let fallback_content_height = total as f32 * estimated_stride;
+
+    let live_row_height = (total > 0
+        && right_panel.viewport_known
+        && right_panel.content_height > 0.0)
+        .then(|| right_panel.content_height / total as f32);
+    let use_live_content = live_row_height.is_some_and(|height| {
+        (height - estimated_row_height).abs() <= 1.0
+    });
+
+    let row_height = if use_live_content {
+        live_row_height.unwrap_or(estimated_row_height)
+    } else {
+        estimated_row_height
+    };
+    let item_stride = if use_live_content {
+        row_height
+    } else {
+        estimated_stride
+    };
+    let content_height = if use_live_content {
+        right_panel.content_height
+    } else {
+        fallback_content_height
+    };
+
+    let viewport_height = if right_panel.viewport_known
+        && right_panel.viewport_height > 0.0
+    {
+        right_panel.viewport_height
+    } else {
+        super::right_panel::fallback_user_list_viewport_height(
+            pane_height,
+            config,
+        )
+    }
+    .max(row_height);
+
+    let selected_center_y =
+        index as f32 * item_stride + row_height / 2.0;
+    let max_scroll_y = (content_height - viewport_height).max(0.0);
+    let target_y = (selected_center_y - viewport_height / 2.0)
+        .clamp(0.0, max_scroll_y);
+
+    right_panel.scroll_offset_y = target_y;
+
+    iced::widget::operation::scroll_to(
+        right_panel.scroll_id.clone(),
+        iced::widget::scrollable::AbsoluteOffset {
+            x: Some(0.0),
+            y: Some(target_y),
+        },
+        iced::widget::operation::Animation::Instant,
+    )
 }
 
 #[derive(Debug, Clone)]
@@ -1497,16 +1596,15 @@ pub struct Channel {
     pub prev_right_panel_mode: RightPanelMode,
     pub emoji_category: crate::emoji::Category,
     pub topic_expanded: bool,
-    pub topic_hidden: bool,
+    pub topic_collapsed: bool,
     pub topic_hold_gen: u64,
+    pub topic_drag_gen: u64,
     pub topic_scroll_id: iced::widget::Id,
     pub term_zone_visible: [bool; 4],
     pub term_zone_gen: [u64; 4],
     pub graphical_inbox_hovered: bool,
     pub graphical_inbox_visible: bool,
     pub graphical_inbox_gen: u64,
-    pub graphical_topic_visible: bool,
-    pub graphical_topic_gen: u64,
 }
 
 impl Channel {
@@ -1553,16 +1651,15 @@ impl Channel {
             prev_right_panel_mode: RightPanelMode::default(),
             emoji_category: crate::emoji::Category::Recent,
             topic_expanded: false,
-            topic_hidden: false,
+            topic_collapsed: false,
             topic_hold_gen: 0,
+            topic_drag_gen: 0,
             topic_scroll_id: iced::widget::Id::unique(),
             term_zone_visible: [false; 4],
             term_zone_gen: [0; 4],
             graphical_inbox_hovered: false,
             graphical_inbox_visible: false,
             graphical_inbox_gen: 0,
-            graphical_topic_visible: false,
-            graphical_topic_gen: 0,
         }
     }
 
@@ -1673,6 +1770,13 @@ impl Channel {
                 super::right_panel::Action::Scrolled(scroll) => {
                     self.right_panel.viewport_height =
                         scroll.viewport.bounds.height;
+                    self.right_panel.content_height =
+                        scroll.viewport.content.height;
+                    self.right_panel.scroll_offset_y =
+                        scroll.viewport.absolute_offset().y;
+                    self.right_panel.viewport_known =
+                        self.right_panel.mode
+                            == super::right_panel::Mode::NickList;
                     if self.right_panel.mode == super::right_panel::Mode::Config
                     {
                         self.right_panel.config_scroll_offset =
@@ -1680,13 +1784,26 @@ impl Channel {
                     }
                     (Task::none(), None)
                 }
+                super::right_panel::Action::UserListViewportResized(height) => {
+                    if self.right_panel.mode
+                        == super::right_panel::Mode::NickList
+                        && height > 0.0
+                    {
+                        self.right_panel.viewport_height = height;
+                        self.right_panel.viewport_known = true;
+                    }
+                    (Task::none(), None)
+                }
                 super::right_panel::Action::SearchChanged(q) => {
                     self.right_panel.search = q;
                     self.right_panel.search_focused = true;
+                    self.right_panel.user_list_focused = false;
+                    self.right_panel.content_height = 0.0;
                     (Task::none(), None)
                 }
                 super::right_panel::Action::FocusSearch => {
                     self.right_panel.search_focused = true;
+                    self.right_panel.user_list_focused = false;
                     (
                         iced::widget::operation::focus(
                             self.right_panel.search_id.clone(),
@@ -1696,6 +1813,7 @@ impl Channel {
                 }
                 super::right_panel::Action::BlurSearch => {
                     self.right_panel.search_focused = false;
+                    self.right_panel.user_list_focused = false;
                     (self.focus(), None)
                 }
                 super::right_panel::Action::SelectEmojiCategory(cat) => {
@@ -2081,6 +2199,22 @@ impl Channel {
                 ) {
                     self.right_panel.search_focused = false;
                 }
+                if matches!(
+                    message,
+                    input_view::Message::Action(
+                        iced::widget::text_editor::Action::Click(..)
+                            | iced::widget::text_editor::Action::Edit(_)
+                    ) | input_view::Message::InputChanged(_)
+                        | input_view::Message::SubmitInput
+                        | input_view::Message::Send
+                        | input_view::Message::SendMe
+                        | input_view::Message::Paste
+                        | input_view::Message::MiddlePaste
+                        | input_view::Message::FocusInput
+                        | input_view::Message::StartEditNick
+                ) {
+                    self.right_panel.user_list_focused = false;
+                }
 
                 if matches!(
                     message,
@@ -2442,10 +2576,11 @@ impl Channel {
             }
             Message::ContextMenu(message) => match message {
                 context_menu::Message::SelectNick(nick) => {
-                 if self.selected_nick.as_ref() == Some(&nick) {
-                     self.selected_nick = None;
-                     self.right_panel.search.clear();
-                     self.right_panel.search_focused = false;
+                    if self.selected_nick.as_ref() == Some(&nick) {
+                        self.selected_nick = None;
+                        self.right_panel.user_list_focused = false;
+                        self.right_panel.search.clear();
+                        self.right_panel.search_focused = false;
                         let query = target::Query::from(nick);
                         (
                             self.focus(),
@@ -2459,12 +2594,17 @@ impl Channel {
                         )
                     } else {
                         self.selected_nick = Some(nick);
-                        (Task::none(), None)
+                        self.right_panel.user_list_focused = true;
+                        (
+                            advanced_widget::operate(focusable::unfocus()),
+                            None,
+                        )
                     }
                 }
                 context_menu::Message::SelectNickOnly(nick) => {
                     self.selected_nick = Some(nick);
-                    (Task::none(), None)
+                    self.right_panel.user_list_focused = true;
+                    (advanced_widget::operate(focusable::unfocus()), None)
                 }
                 context_menu::Message::SelectAndMentionNick(nick) => {
                     self.selected_nick = Some(nick.clone());
@@ -2556,7 +2696,7 @@ impl Channel {
                     (
                         Task::perform(
                             tokio::time::sleep(
-                                std::time::Duration::from_secs(1),
+                                std::time::Duration::from_millis(450),
                             ),
                             move |()| Message::TopicHoldTick(generation),
                         ),
@@ -2567,6 +2707,45 @@ impl Channel {
                     self.topic_hold_gen =
                         self.topic_hold_gen.wrapping_add(1);
                     (Task::none(), None)
+                }
+                Some(topic::Event::DragHoldStart) => {
+                    self.topic_drag_gen =
+                        self.topic_drag_gen.wrapping_add(1);
+                    let generation = self.topic_drag_gen;
+                    (
+                        Task::perform(
+                            tokio::time::sleep(
+                                std::time::Duration::from_millis(450),
+                            ),
+                            move |()| {
+                                Message::TopicDragHoldTick(generation)
+                            },
+                        ),
+                        None,
+                    )
+                }
+                Some(topic::Event::DragHoldCancel) => {
+                    self.topic_drag_gen =
+                        self.topic_drag_gen.wrapping_add(1);
+                    (Task::none(), None)
+                }
+                Some(topic::Event::DragWindow) => {
+                    (Task::none(), Some(Event::DragWindow))
+                }
+                Some(topic::Event::Collapse) => {
+                    self.topic_collapsed = true;
+                    self.topic_expanded = false;
+                    (Task::none(), None)
+                }
+                Some(topic::Event::Expand) => {
+                    self.topic_collapsed = false;
+                    (Task::none(), None)
+                }
+                Some(topic::Event::CopyText(text)) => {
+                    (iced::clipboard::write(text).discard(), None)
+                }
+                Some(topic::Event::DisableTopic) => {
+                    (Task::none(), Some(Event::DisableTopicBar))
                 }
                 Some(topic::Event::ContextMenu(event)) => {
                     (Task::none(), Some(Event::ContextMenu(event)))
@@ -2591,7 +2770,15 @@ impl Channel {
                 if self.topic_hold_gen == generation {
                     self.topic_hold_gen =
                         self.topic_hold_gen.wrapping_add(1);
-                    self.topic_hidden = true;
+                    return (Task::none(), Some(Event::DisableTopicBar));
+                }
+                (Task::none(), None)
+            }
+            Message::TopicDragHoldTick(generation) => {
+                if self.topic_drag_gen == generation {
+                    self.topic_drag_gen =
+                        self.topic_drag_gen.wrapping_add(1);
+                    return (Task::none(), Some(Event::DragWindow));
                 }
                 (Task::none(), None)
             }
@@ -2702,33 +2889,6 @@ impl Channel {
                 }
                 (Task::none(), None)
             }
-            Message::GraphicalTopicHoverEnter => {
-                self.graphical_topic_gen =
-                    self.graphical_topic_gen.wrapping_add(1);
-                self.graphical_topic_visible = true;
-                (Task::none(), None)
-            }
-            Message::GraphicalTopicHoverExit => {
-                self.graphical_topic_gen =
-                    self.graphical_topic_gen.wrapping_add(1);
-                let generation = self.graphical_topic_gen;
-                (
-                    Task::perform(
-                        tokio::time::sleep(std::time::Duration::from_secs(1)),
-                        move |()| {
-                            Message::GraphicalTopicHideAfterDelay(generation)
-                        },
-                    ),
-                    None,
-                )
-            }
-            Message::GraphicalTopicHideAfterDelay(generation) => {
-                if self.graphical_topic_gen == generation {
-                    self.graphical_topic_visible = false;
-                }
-                (Task::none(), None)
-            }
-
             Message::ToggleUserList => {
                 self.right_panel_mode = self.right_panel_mode.next();
                 self.nicklist_search.clear();
@@ -2767,16 +2927,21 @@ impl Channel {
 
             Message::SelectNickOnly(nick) => {
                 self.selected_nick = Some(nick);
-                return (Task::none(), None);
+                self.right_panel.user_list_focused = true;
+                return (
+                    advanced_widget::operate(focusable::unfocus()),
+                    None,
+                );
             }
             Message::SelectNick(nick) => {
                 if self.selected_nick.as_ref() == Some(&nick) {
                     self.selected_nick = None;
+                    self.right_panel.user_list_focused = false;
                     self.nicklist_search.clear();
                     self.nicklist_search_focused = false;
                     let query = target::Query::from(nick);
                     return (
-                        Task::none(),
+                        self.focus(),
                         Some(Event::OpenBuffers(
                             self.server.clone(),
                             vec![(
@@ -2787,63 +2952,57 @@ impl Channel {
                     );
                 } else {
                     self.selected_nick = Some(nick);
-                    return (Task::none(), None);
+                    self.right_panel.user_list_focused = true;
+                    return (
+                        advanced_widget::operate(focusable::unfocus()),
+                        None,
+                    );
                 }
             }
             Message::SelectAndOpenContextMenu(nick, ctx_msg) => {
                 self.selected_nick = Some(nick);
+                self.right_panel.user_list_focused = true;
                 return (
                     Task::none(),
                     context_menu::update(ctx_msg).map(Event::ContextMenu),
                 );
             }
             Message::NickListMove(delta) => {
-                let Some(selected) = &self.selected_nick else {
-                    return (Task::none(), None);
-                };
                 let query_lower =
                     self.right_panel.search.trim().to_ascii_lowercase();
-                let nicks: Vec<Nick> = clients
-                    .get_channel_users(&self.server, &self.target)
-                    .into_iter()
-                    .flatten()
-                    .filter(|u| {
-                        query_lower.is_empty()
-                            || u.nickname()
-                                .as_str()
-                                .to_ascii_lowercase()
-                                .contains(&query_lower)
-                    })
-                    .map(|u| u.nickname().clone())
-                    .collect();
-
-                if !nicks.is_empty()
-                    && let Some(pos) = nicks.iter().position(|n| n == selected)
-                {
-                    let len = nicks.len() as i32;
-                    let next = (pos as i32 + delta).rem_euclid(len) as usize;
-                    self.selected_nick = Some(nicks[next].clone());
-
-                    let row_height =
-                        config.font.size.unwrap_or(13) as f32 * 1.3 + 4.0;
-                    let target_y = (next as f32 * row_height
-                        - (self.right_panel.viewport_height / 2.0)
-                        + (row_height / 2.0))
-                        .max(0.0);
-
-                    return (
-                        iced::widget::operation::scroll_to(
-                            self.right_panel.scroll_id.clone(),
-                            iced::widget::scrollable::AbsoluteOffset {
-                                x: None,
-                                y: Some(target_y),
-                            },
-                            iced::widget::operation::Animation::default(),
-                        ),
-                        None,
-                    );
+                let nicks = visible_channel_nicks(
+                    &self.server,
+                    &self.target,
+                    &query_lower,
+                    clients,
+                );
+                if nicks.is_empty() {
+                    return (Task::none(), None);
                 }
-                return (Task::none(), None);
+
+                let next = match self
+                    .selected_nick
+                    .as_ref()
+                    .and_then(|selected| nicks.iter().position(|n| n == selected))
+                {
+                    Some(pos) => {
+                        let len = nicks.len() as i32;
+                        (pos as i32 + delta).rem_euclid(len) as usize
+                    }
+                    None if delta >= 0 => 0,
+                    None => nicks.len() - 1,
+                };
+                self.selected_nick = Some(nicks[next].clone());
+
+                let pane_height = self.scroll_view.pane_height();
+                let task = nicklist_scroll_task(
+                    &mut self.right_panel,
+                    next,
+                    nicks.len(),
+                    config,
+                    pane_height,
+                );
+                return (task, None);
             }
             Message::NickListJumpChar(ch) => {
                 let Some(selected) = &self.selected_nick else {
@@ -2852,19 +3011,15 @@ impl Channel {
                 let target_ch = ch.to_ascii_lowercase();
                 let query_lower =
                     self.right_panel.search.trim().to_ascii_lowercase();
-                let nicks: Vec<Nick> = clients
-                    .get_channel_users(&self.server, &self.target)
-                    .into_iter()
-                    .flatten()
-                    .filter(|u| {
-                        query_lower.is_empty()
-                            || u.nickname()
-                                .as_str()
-                                .to_ascii_lowercase()
-                                .contains(&query_lower)
-                    })
-                    .map(|u| u.nickname().clone())
-                    .collect();
+                let nicks = visible_channel_nicks(
+                    &self.server,
+                    &self.target,
+                    &query_lower,
+                    clients,
+                );
+                if nicks.is_empty() {
+                    return (Task::none(), None);
+                }
 
                 let matches_char = |n: &Nick| -> bool {
                     n.as_str()
@@ -2886,28 +3041,20 @@ impl Channel {
                 if let Some(idx) = found {
                     self.selected_nick = Some(nicks[idx].clone());
 
-                    let row_height =
-                        config.font.size.unwrap_or(13) as f32 * 1.3 + 4.0;
-                    let target_y = (idx as f32 * row_height
-                        - (self.right_panel.viewport_height / 2.0)
-                        + (row_height / 2.0))
-                        .max(0.0);
-
-                    return (
-                        iced::widget::operation::scroll_to(
-                            self.right_panel.scroll_id.clone(),
-                            iced::widget::scrollable::AbsoluteOffset {
-                                x: None,
-                                y: Some(target_y),
-                            },
-                            iced::widget::operation::Animation::default(),
-                        ),
-                        None,
+                    let pane_height = self.scroll_view.pane_height();
+                    let task = nicklist_scroll_task(
+                        &mut self.right_panel,
+                        idx,
+                        nicks.len(),
+                        config,
+                        pane_height,
                     );
+                    return (task, None);
                 }
                 return (Task::none(), None);
             }
             Message::NickListOpenSelected => {
+                self.right_panel.user_list_focused = false;
                 if let Some(nick) = self.selected_nick.take() {
                     self.right_panel.search.clear();
                     self.right_panel.search_focused = false;
@@ -2928,6 +3075,7 @@ impl Channel {
 
             Message::ClearNickSelection => {
                 self.selected_nick = None;
+                self.right_panel.user_list_focused = false;
                 return (self.focus(), None);
             }
             Message::NickListScrolled(scroll) => {
@@ -2967,6 +3115,7 @@ impl Channel {
                 if self.nicklist_hover_gen == generation {
                     self.nicklist_hovered = false;
                     self.selected_nick = None;
+                    self.right_panel.user_list_focused = false;
                     self.nicklist_search.clear();
                     self.nicklist_search_focused = false;
                     return (self.focus(), None);
@@ -3066,7 +3215,6 @@ impl Channel {
 fn topic<'a>(
     state: &'a Channel,
     clients: &'a data::client::Map,
-    right_panel_hidden: bool,
     users: Option<&'a ChannelUsers>,
     our_user: Option<&'a User>,
     settings: Option<&'a buffer::Settings>,
@@ -3080,7 +3228,7 @@ fn topic<'a>(
             settings.channel.topic_banner.enabled
         });
 
-    if !topic_enabled || state.topic_hidden {
+    if !topic_enabled {
         return None;
     }
 
@@ -3101,7 +3249,7 @@ fn topic<'a>(
             topic.who.as_ref(),
             topic.time.as_ref(),
             state.topic_expanded,
-            right_panel_hidden,
+            state.topic_collapsed,
             users,
             our_user,
             config,

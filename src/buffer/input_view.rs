@@ -24,10 +24,13 @@ use iced::advanced::{Layout, Shell, mouse};
 use iced::keyboard::{Key, key};
 use iced::widget::text::{self, LineHeight};
 use iced::widget::{
-    self, Row, Scrollable, Space, button, center, column, container,
-    mouse_area, operation, row, rule, scrollable, text_editor, text_input,
+    self, Column, Row, Scrollable, Space, button, center, column, container,
+    mouse_area, operation, row, rule, scrollable, stack, text_editor,
+    text_input,
 };
-use iced::{Alignment, Length, Task, clipboard, event, keyboard, padding};
+use iced::{
+    Alignment, Length, Task, clipboard, event, keyboard, padding, touch,
+};
 use itertools::Itertools;
 use jiff::SignedDuration;
 use tokio::time;
@@ -175,6 +178,7 @@ pub enum Message {
     CyclePanelSwipe(bool),
     CloseEmojiPicker,
     EmojiSearchChanged(String),
+    EmojiPickerScaleChanged(f32),
     SelectEmojiCategory(crate::emoji::Category),
     InsertEmoji(String),
     RemoveRecentEmoji(String),
@@ -338,6 +342,512 @@ struct InputClickState {
     last_left_click: Option<(Instant, iced::Point)>,
 }
 
+const FLOATING_EMOJI_COLUMNS: usize = 6;
+const FLOATING_EMOJI_ROWS: usize = 6;
+const FLOATING_EMOJI_CELL: f32 = 36.0;
+const FLOATING_EMOJI_GAP: f32 = 4.0;
+const FLOATING_EMOJI_SCALE_MIN: f32 = 1.0;
+const FLOATING_EMOJI_SCALE_MAX: f32 = 1.5;
+const FLOATING_EMOJI_BASE_PADDING: f32 = 8.0;
+const FLOATING_EMOJI_BASE_SPACING: f32 = 6.0;
+const FLOATING_EMOJI_BASE_CATEGORY_HEIGHT: f32 = 32.0;
+const FLOATING_EMOJI_BASE_SEARCH_HEIGHT: f32 = 32.0;
+const FLOATING_EMOJI_BASE_GRID_WIDTH: f32 = FLOATING_EMOJI_COLUMNS as f32
+    * FLOATING_EMOJI_CELL
+    + (FLOATING_EMOJI_COLUMNS - 1) as f32 * FLOATING_EMOJI_GAP;
+const FLOATING_EMOJI_BASE_GRID_HEIGHT: f32 = FLOATING_EMOJI_ROWS as f32
+    * FLOATING_EMOJI_CELL
+    + (FLOATING_EMOJI_ROWS - 1) as f32 * FLOATING_EMOJI_GAP;
+const FLOATING_EMOJI_BASE_POPUP_WIDTH: f32 =
+    FLOATING_EMOJI_BASE_GRID_WIDTH + FLOATING_EMOJI_BASE_PADDING * 2.0;
+const FLOATING_EMOJI_BASE_POPUP_HEIGHT: f32 = FLOATING_EMOJI_BASE_GRID_HEIGHT
+    + FLOATING_EMOJI_BASE_CATEGORY_HEIGHT
+    + FLOATING_EMOJI_BASE_SEARCH_HEIGHT
+    + FLOATING_EMOJI_BASE_SPACING * 2.0
+    + FLOATING_EMOJI_BASE_PADDING * 2.0;
+
+fn floating_emoji_picker<'a>(
+    state: &'a State,
+    config: &'a Config,
+    scale: f32,
+    panel_on_left: bool,
+) -> Element<'a, Message> {
+    let scale =
+        scale.clamp(FLOATING_EMOJI_SCALE_MIN, FLOATING_EMOJI_SCALE_MAX);
+    let line_skin = crate::screen::dashboard::line_skin_enabled();
+    let query = state.emoji_search.trim();
+    let emoji_list: Vec<String> = if !query.is_empty() {
+        crate::emoji::matching_emojis_bilingual(query)
+            .into_iter()
+            .map(|emoji| emoji.as_str().to_string())
+            .collect()
+    } else if state.emoji_category == crate::emoji::Category::Recent {
+        state.recent_emojis.iter().rev().cloned().collect()
+    } else {
+        crate::emoji::emojis_by_category(state.emoji_category)
+            .into_iter()
+            .map(|emoji| emoji.as_str().to_string())
+            .collect()
+    };
+
+    let cell_size = FLOATING_EMOJI_CELL * scale;
+    let cell_gap = FLOATING_EMOJI_GAP * scale;
+    let emoji_font_size = 22.0 * scale;
+    let grid_width = FLOATING_EMOJI_BASE_GRID_WIDTH * scale;
+    let grid_height = FLOATING_EMOJI_BASE_GRID_HEIGHT * scale;
+
+    let grid_rows: Vec<Element<'a, Message>> = emoji_list
+        .chunks(FLOATING_EMOJI_COLUMNS)
+        .map(|chunk| {
+            let mut cells: Vec<Element<'a, Message>> = chunk
+                .iter()
+                .map(|emoji| {
+                    let insertion = emoji.clone();
+                    let cell = container(
+                        text(emoji.clone())
+                            .line_height(LineHeight::Relative(1.0))
+                            .size(emoji_font_size),
+                    )
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .align_x(Alignment::Center)
+                    .align_y(Alignment::Center);
+
+                    button(cell)
+                        .width(Length::Fixed(cell_size))
+                        .height(Length::Fixed(cell_size))
+                        .padding(0)
+                        .style(move |theme: &Theme, status| {
+                            let hovered = matches!(
+                                status,
+                                button::Status::Hovered
+                                    | button::Status::Pressed
+                            );
+                            let yellow =
+                                iced::Color::from_rgb8(0xe7, 0xc5, 0x5d);
+                            button::Style {
+                                background: Some(
+                                    iced::Color::TRANSPARENT.into(),
+                                ),
+                                text_color: theme.styles().text.primary.color,
+                                border: iced::Border {
+                                    radius: (8.0 * scale).into(),
+                                    width: if hovered { 1.5 } else { 0.0 },
+                                    color: if hovered {
+                                        yellow
+                                    } else {
+                                        iced::Color::TRANSPARENT
+                                    },
+                                },
+                                ..Default::default()
+                            }
+                        })
+                        .on_press(Message::InsertEmoji(insertion))
+                        .into()
+                })
+                .collect();
+
+            for _ in chunk.len()..FLOATING_EMOJI_COLUMNS {
+                cells.push(
+                    Space::new()
+                        .width(Length::Fixed(cell_size))
+                        .height(Length::Fixed(cell_size))
+                        .into(),
+                );
+            }
+
+            Row::with_children(cells)
+                .spacing(cell_gap)
+                .width(Length::Fixed(grid_width))
+                .into()
+        })
+        .collect();
+
+    let grid_content: Element<'a, Message> = if grid_rows.is_empty() {
+        container(
+            text(crate::screen::dashboard::tr(
+                "No emojis found",
+                "Sin emojis encontrados",
+            ))
+            .size(13.0 * scale)
+            .style(theme::text::secondary),
+        )
+        .width(Length::Fixed(grid_width))
+        .height(Length::Fixed(grid_height))
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center)
+        .into()
+    } else {
+        Column::with_children(grid_rows)
+            .spacing(cell_gap)
+            .width(Length::Fixed(grid_width))
+            .into()
+    };
+
+    let grid_scroll = Scrollable::new(
+        container(grid_content).width(Length::Fixed(grid_width)),
+    )
+    .id(state.emoji_grid_scroll_id.clone())
+    .direction(scrollable::Direction::Vertical(
+        scrollable::Scrollbar::default().width(0).scroller_width(0),
+    ))
+    .style(theme::scrollable::hidden)
+    .smooth_scroll(config.runtime.smooth_scrolling)
+    .width(Length::Fixed(grid_width))
+    .height(Length::Fixed(grid_height));
+
+    let mut categories = Vec::with_capacity(1 + crate::emoji::Category::ALL.len());
+    categories.push(crate::emoji::Category::Recent);
+    categories.extend(crate::emoji::Category::ALL);
+
+    let category_size = FLOATING_EMOJI_BASE_CATEGORY_HEIGHT * scale;
+    let category_spacing = 4.0 * scale;
+    let category_buttons: Vec<Element<'a, Message>> = categories
+        .into_iter()
+        .map(|category| {
+            let is_selected = state.emoji_category == category;
+            let button = button(
+                container(
+                    text(category.icon())
+                        .line_height(LineHeight::Relative(1.0))
+                        .size(18.0 * scale)
+                        .font(font::PRIMARY.clone()),
+                )
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .align_x(Alignment::Center)
+                .align_y(Alignment::Center),
+            )
+            .width(Length::Fixed(category_size))
+            .height(Length::Fixed(category_size))
+            .padding(0)
+            .style(move |theme: &Theme, status| {
+                let hovered = matches!(
+                    status,
+                    button::Status::Hovered | button::Status::Pressed
+                );
+                let yellow = iced::Color::from_rgb8(0xe7, 0xc5, 0x5d);
+                button::Style {
+                    background: Some(iced::Color::TRANSPARENT.into()),
+                    text_color: theme.styles().text.primary.color,
+                    border: iced::Border {
+                        radius: (category_size / 2.0).into(),
+                        width: if is_selected || hovered { 1.5 } else { 0.0 },
+                        color: if is_selected {
+                            yellow
+                        } else if hovered {
+                            iced::Color::WHITE
+                        } else {
+                            iced::Color::TRANSPARENT
+                        },
+                    },
+                    ..Default::default()
+                }
+            })
+            .on_press(Message::SelectEmojiCategory(category));
+            button.into()
+        })
+        .collect();
+
+    let categories_scrollable = Scrollable::new(
+        Row::with_children(category_buttons)
+            .spacing(category_spacing)
+            .height(Length::Fixed(category_size))
+            .align_y(Alignment::Center),
+    )
+    .id(state.emoji_category_scroll_id.clone())
+    .direction(scrollable::Direction::Horizontal(
+        scrollable::Scrollbar::default().width(0).scroller_width(0),
+    ))
+    .style(theme::scrollable::hidden)
+    .width(Length::Fill)
+    .height(Length::Fixed(category_size));
+
+    let categories_scroll: Element<'a, Message> = decorate(categories_scrollable)
+        .update(
+            |drag_start: &mut Option<iced::Point>,
+             inner: &mut Element<'a, Message>,
+             tree: &mut Tree,
+             event: &iced::Event,
+             layout: Layout,
+             cursor: mouse::Cursor,
+             renderer: &Renderer,
+             shell: &mut Shell<'_, Message>,
+             viewport: &iced::Rectangle| {
+                match event {
+                    iced::Event::Mouse(mouse::Event::ButtonPressed {
+                        button: mouse::Button::Left,
+                        ..
+                    }) if cursor.is_over(layout.bounds()) => {
+                        *drag_start = cursor.position();
+                    }
+                    iced::Event::Mouse(mouse::Event::CursorMoved {
+                        position,
+                    })
+                    | iced::Event::Touch(touch::Event::FingerMoved {
+                        position,
+                        ..
+                    }) => {
+                        if let Some(prev) = *drag_start {
+                            let dx = position.x - prev.x;
+                            let dy = position.y - prev.y;
+                            let delta_x = if dx.abs() >= dy.abs() {
+                                dx
+                            } else {
+                                dy
+                            };
+                            if delta_x.abs() >= 2.0 {
+                                *drag_start = Some(*position);
+                                let synth = iced::Event::Mouse(
+                                    mouse::Event::WheelScrolled {
+                                        delta: mouse::ScrollDelta::Pixels {
+                                            x: delta_x,
+                                            y: 0.0,
+                                        },
+                                    },
+                                );
+                                inner.as_widget_mut().update(
+                                    tree, &synth, layout, cursor, renderer,
+                                    shell, viewport,
+                                );
+                                shell.capture_event();
+                                return;
+                            }
+                        }
+                    }
+                    iced::Event::Touch(touch::Event::FingerPressed {
+                        position,
+                        ..
+                    }) if layout.bounds().contains(*position) => {
+                        *drag_start = Some(*position);
+                    }
+                    iced::Event::Mouse(mouse::Event::ButtonReleased(
+                        mouse::Button::Left,
+                    ))
+                    | iced::Event::Touch(
+                        touch::Event::FingerLifted { .. }
+                        | touch::Event::FingerLost { .. },
+                    ) => {
+                        *drag_start = None;
+                    }
+                    iced::Event::Mouse(mouse::Event::WheelScrolled { delta })
+                        if cursor.is_over(layout.bounds()) =>
+                    {
+                        let horizontal_delta = match *delta {
+                            mouse::ScrollDelta::Lines { x, y } => {
+                                mouse::ScrollDelta::Lines {
+                                    x: if x != 0.0 { x } else { y },
+                                    y: 0.0,
+                                }
+                            }
+                            mouse::ScrollDelta::Pixels { x, y } => {
+                                mouse::ScrollDelta::Pixels {
+                                    x: if x != 0.0 { x } else { y },
+                                    y: 0.0,
+                                }
+                            }
+                        };
+                        let translated = iced::Event::Mouse(
+                            mouse::Event::WheelScrolled {
+                                delta: horizontal_delta,
+                            },
+                        );
+                        inner.as_widget_mut().update(
+                            tree, &translated, layout, cursor, renderer,
+                            shell, viewport,
+                        );
+                        shell.capture_event();
+                        return;
+                    }
+                    _ => {}
+                }
+
+                inner.as_widget_mut().update(
+                    tree, event, layout, cursor, renderer, shell, viewport,
+                );
+            },
+        )
+        .into();
+
+    let search_height = FLOATING_EMOJI_BASE_SEARCH_HEIGHT * scale;
+    let search_input = text_input("", &state.emoji_search)
+        .id(state.emoji_search_id.clone())
+        .on_input(Message::EmojiSearchChanged)
+        .size(16.0 * scale)
+        .padding(
+            padding::vertical(4.0 * scale).horizontal(6.0 * scale),
+        )
+        .width(Length::Fill)
+        .style(|theme: &Theme, status| {
+            let mut st = theme::text_input::primary(theme, status);
+            st.background = iced::Color::TRANSPARENT.into();
+            st.border.width = 0.0;
+            st
+        });
+
+    let search_box = container(search_input)
+        .width(Length::Fill)
+        .height(Length::Fixed(search_height))
+        .padding(
+            padding::top(4.0 * scale)
+                .bottom(4.0 * scale)
+                .left(8.0 * scale)
+                .right(8.0 * scale),
+        )
+        .align_y(Alignment::Center)
+        .style(move |theme: &Theme| {
+            if line_skin {
+                let mut st = theme::container::buffer_text_input(theme);
+                st.background = Some(theme.styles().general.background.into());
+                st.border = iced::Border {
+                    radius: 10.0.into(),
+                    width: 1.5,
+                    color: theme.styles().buffer.background_text_input,
+                };
+                st
+            } else {
+                theme::container::buffer_text_input(theme)
+            }
+        });
+
+    let popup_style = move |theme: &Theme| {
+        let mut st = theme::container::buffer_text_input(theme);
+        let solid_background = iced::Color {
+            a: 1.0,
+            ..theme.styles().general.background
+        };
+        st.background =
+            Some(iced::Background::Color(solid_background));
+        st.border = iced::Border {
+            radius: 10.0.into(),
+            width: 1.5,
+            color: theme.styles().buffer.background_text_input,
+        };
+        st
+    };
+
+    let popup_padding = FLOATING_EMOJI_BASE_PADDING * scale;
+    let popup_spacing = FLOATING_EMOJI_BASE_SPACING * scale;
+    let popup = container(
+        column![grid_scroll, categories_scroll, search_box]
+            .spacing(popup_spacing)
+            .width(Length::Fill),
+    )
+    .width(Length::Fixed(FLOATING_EMOJI_BASE_POPUP_WIDTH * scale))
+    .height(Length::Fixed(FLOATING_EMOJI_BASE_POPUP_HEIGHT * scale))
+    .padding(padding::all(popup_padding))
+    .style(popup_style);
+
+    let resize_drag = move |drag: &mut Option<(iced::Point, f32)>,
+                       _inner: &mut Element<'a, Message>,
+                       _tree: &mut Tree,
+                       event: &iced::Event,
+                       layout: Layout,
+                       cursor: mouse::Cursor,
+                       _renderer: &Renderer,
+                       shell: &mut Shell<'_, Message>,
+                       _viewport: &iced::Rectangle| {
+        match event {
+            iced::Event::Mouse(mouse::Event::ButtonPressed {
+                button: mouse::Button::Left,
+                ..
+            }) if cursor.is_over(layout.bounds()) => {
+                if let Some(position) = cursor.position() {
+                    *drag = Some((position, scale));
+                    shell.capture_event();
+                }
+            }
+            iced::Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                if let Some((start, start_scale)) = *drag {
+                    let dx = position.x - start.x;
+                    let dy = position.y - start.y;
+                    let base_w = FLOATING_EMOJI_BASE_POPUP_WIDTH;
+                    let base_h = FLOATING_EMOJI_BASE_POPUP_HEIGHT;
+                    let ds = if panel_on_left {
+                        // Top-right handle: grow towards the right and upwards.
+                        (dx * base_w - dy * base_h)
+                            / (base_w * base_w + base_h * base_h)
+                    } else {
+                        // Top-left handle: grow towards the left and upwards.
+                        -(dx * base_w + dy * base_h)
+                            / (base_w * base_w + base_h * base_h)
+                    };
+                    let new_scale = (start_scale + ds).clamp(
+                        FLOATING_EMOJI_SCALE_MIN,
+                        FLOATING_EMOJI_SCALE_MAX,
+                    );
+                    if (new_scale - scale).abs() > 0.0005 {
+                        shell.publish(Message::EmojiPickerScaleChanged(
+                            new_scale,
+                        ));
+                    }
+                    shell.capture_event();
+                }
+            }
+            iced::Event::Mouse(mouse::Event::ButtonReleased(
+                mouse::Button::Left,
+            )) => {
+                if drag.is_some() {
+                    *drag = None;
+                    shell.capture_event();
+                }
+            }
+            _ => {}
+        }
+    };
+
+    let resize_cursor = if panel_on_left {
+        // Top-right corner: NESW diagonal.
+        mouse::Interaction::ResizingDiagonallyUp
+    } else {
+        // Top-left corner: NWSE diagonal.
+        mouse::Interaction::ResizingDiagonallyDown
+    };
+    let resize_align_x = if panel_on_left {
+        Alignment::End
+    } else {
+        Alignment::Start
+    };
+
+    let resize_handle: Element<'a, Message> = decorate(
+        mouse_area(
+            Space::new()
+                .width(Length::Fixed(14.0))
+                .height(Length::Fixed(14.0)),
+        )
+        .interaction(resize_cursor),
+    )
+    .update(resize_drag)
+    .mouse_interaction(
+        move |drag: &Option<(iced::Point, f32)>,
+              _inner: &Element<'a, Message>,
+              _tree: &Tree,
+              layout: Layout,
+              cursor: mouse::Cursor,
+              _viewport: &iced::Rectangle,
+              _renderer: &Renderer| {
+            if drag.is_some() || cursor.is_over(layout.bounds()) {
+                resize_cursor
+            } else {
+                mouse::Interaction::None
+            }
+        },
+    )
+    .into();
+
+    stack![
+        popup,
+        container(resize_handle)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(resize_align_x)
+            .align_y(Alignment::Start)
+    ]
+    .width(Length::Fixed(FLOATING_EMOJI_BASE_POPUP_WIDTH * scale))
+    .height(Length::Fixed(FLOATING_EMOJI_BASE_POPUP_HEIGHT * scale))
+    .into()
+}
+
 pub fn view<'a>(
     buffer_kind: InputBufferKind,
     state: &'a State,
@@ -354,6 +864,7 @@ pub fn view<'a>(
     theme: &'a Theme,
     filehost_url: Option<&'a str>,
     right_panel_width: f32,
+    nicklist_arrow_navigation: bool,
 ) -> Element<'a, Message> {
     const INPUT_ROW_SPACING: u32 = 4;
 
@@ -523,6 +1034,8 @@ pub fn view<'a>(
                 operation.focused
             };
 
+            let mut capture_enter_after_update = false;
+
             match event {
                 event::Event::Keyboard(keyboard::Event::KeyPressed {
                     key, ..
@@ -535,16 +1048,26 @@ pub fn view<'a>(
                         return;
                     }
                     // The native single-line text_input ignores Up/Down, so
-                    // route them to sent-message history.
-                    Key::Named(key::Named::ArrowUp) if input_focused() => {
+                    // route them to sent-message history unless the right
+                    // panel user list owns arrow navigation.
+                    Key::Named(key::Named::ArrowUp)
+                        if input_focused() && !nicklist_arrow_navigation =>
+                    {
                         shell.capture_event();
                         shell.publish(Message::Up(false));
                         return;
                     }
-                    Key::Named(key::Named::ArrowDown) if input_focused() => {
+                    Key::Named(key::Named::ArrowDown)
+                        if input_focused() && !nicklist_arrow_navigation =>
+                    {
                         shell.capture_event();
                         shell.publish(Message::Down(false));
                         return;
+                    }
+                    // Let the focused inbox process `on_submit` normally, then
+                    // consume the key so global Enter handlers cannot also run.
+                    Key::Named(key::Named::Enter) if input_focused() => {
+                        capture_enter_after_update = true;
                     }
                     _ => {}
                 },
@@ -585,6 +1108,10 @@ pub fn view<'a>(
             inner
                 .as_widget_mut()
                 .update(tree, event, layout, cursor, renderer, shell, viewport);
+
+            if capture_enter_after_update {
+                shell.capture_event();
+            }
         },
     );
 
@@ -1493,10 +2020,42 @@ pub fn view<'a>(
                 .extend(external_send_area),
         }
     };
-    let input_row_with_extras = input_row_with_extras
+    let input_row_with_extras: Element<'a, Message> = input_row_with_extras
+        .width(Length::Fill)
         .height(Length::Shrink)
         .spacing(8)
-        .align_y(Alignment::Center);
+        .align_y(Alignment::Center)
+        .into();
+
+    let input_row_with_extras: Element<'a, Message> =
+        if state.emoji_picker_open
+            && crate::screen::dashboard::load_emoji_picker_mode()
+                == crate::screen::dashboard::EmojiPickerMode::Floating
+        {
+            let panel_on_left = matches!(
+                crate::screen::dashboard::load_panel_side(),
+                crate::screen::dashboard::ButtonsSide::Left
+            );
+            let anchor = if panel_on_left {
+                anchored_overlay::Anchor::AboveTopLeft
+            } else {
+                anchored_overlay::Anchor::AboveTopRight
+            };
+            anchored_overlay(
+                input_row_with_extras,
+                floating_emoji_picker(
+                    state,
+                    config,
+                    state.emoji_picker_scale,
+                    panel_on_left,
+                ),
+                anchor,
+                8.0,
+                Some(Box::new(|| Message::CloseEmojiPicker)),
+            )
+        } else {
+            input_row_with_extras
+        };
 
     let input_column = column![
         if let Some(bar) = maybe_reply_bar {
@@ -2328,6 +2887,9 @@ pub struct State {
     emoji_search_id: widget::Id,
     emoji_search: String,
     emoji_category: crate::emoji::Category,
+    emoji_picker_scale: f32,
+    emoji_grid_scroll_id: widget::Id,
+    emoji_category_scroll_id: widget::Id,
     recent_emojis: Vec<String>,
     smiley_hold_gen: u64,
     left_hold_gen: u64,
@@ -2372,6 +2934,9 @@ impl Default for State {
             emoji_search_id: widget::Id::unique(),
             emoji_search: String::new(),
             emoji_category: crate::emoji::Category::Recent,
+            emoji_picker_scale: FLOATING_EMOJI_SCALE_MIN,
+            emoji_grid_scroll_id: widget::Id::unique(),
+            emoji_category_scroll_id: widget::Id::unique(),
             recent_emojis: load_recent_emojis(),
             smiley_hold_gen: 0,
             left_hold_gen: 0,
@@ -2658,7 +3223,7 @@ impl State {
             Message::CloseEmojiPicker => {
                 self.emoji_picker_open = false;
                 self.emoji_search.clear();
-                (Task::none(), None)
+                (self.focus(), None)
             }
             Message::SmileyHovered(hovered) => {
                 self.smiley_hovered = hovered;
@@ -2790,13 +3355,28 @@ impl State {
                 self.smiley_winking = true;
                 self.smiley_wink_gen = self.smiley_wink_gen.wrapping_add(1);
                 let generation = self.smiley_wink_gen;
-                (
-                    Task::perform(
-                        time::sleep(Duration::from_millis(280)),
-                        move |()| Message::SmileyWinkTick(generation),
-                    ),
-                    Some(Event::TogglePanelEmojis),
-                )
+                let wink_task = Task::perform(
+                    time::sleep(Duration::from_millis(280)),
+                    move |()| Message::SmileyWinkTick(generation),
+                );
+
+                if crate::screen::dashboard::load_emoji_picker_mode()
+                    == crate::screen::dashboard::EmojiPickerMode::Floating
+                {
+                    self.emoji_picker_open = !self.emoji_picker_open;
+                    self.emoji_search.clear();
+                    if self.emoji_picker_open {
+                        let focus_task = operation::focus(
+                            self.emoji_search_id.clone(),
+                        );
+                        (Task::batch([wink_task, focus_task]), None)
+                    } else {
+                        (wink_task, None)
+                    }
+                } else {
+                    self.emoji_picker_open = false;
+                    (wink_task, Some(Event::TogglePanelEmojis))
+                }
             }
             Message::TogglePanelNicks => {
                 (Task::none(), Some(Event::TogglePanelNicks))
@@ -2842,12 +3422,39 @@ impl State {
             }
             Message::EmojiSearchChanged(query) => {
                 self.emoji_search = query;
+                (
+                    operation::scroll_to(
+                        self.emoji_grid_scroll_id.clone(),
+                        scrollable::AbsoluteOffset {
+                            x: None,
+                            y: Some(0.0),
+                        },
+                        operation::Animation::default(),
+                    ),
+                    None,
+                )
+            }
+            Message::EmojiPickerScaleChanged(scale) => {
+                self.emoji_picker_scale = scale.clamp(
+                    FLOATING_EMOJI_SCALE_MIN,
+                    FLOATING_EMOJI_SCALE_MAX,
+                );
                 (Task::none(), None)
             }
             Message::SelectEmojiCategory(category) => {
                 self.emoji_category = category;
                 self.emoji_search.clear();
-                (operation::focus(self.emoji_search_id.clone()), None)
+                (
+                    operation::scroll_to(
+                        self.emoji_grid_scroll_id.clone(),
+                        scrollable::AbsoluteOffset {
+                            x: None,
+                            y: Some(0.0),
+                        },
+                        operation::Animation::default(),
+                    ),
+                    None,
+                )
             }
             Message::RemoveRecentEmoji(emoji) => {
                 self.recent_emojis.retain(|e| e != &emoji);
@@ -3205,18 +3812,21 @@ impl State {
                     let buffer = buffer.clone();
                     let original = to_translate.clone();
                     return (
-                        Task::perform(
-                            async move {
-                                translate_local(&to_translate, "es", "en")
-                                    .await
-                                    .unwrap_or(to_translate)
-                            },
-                            move |text| Message::TranslatedInput {
-                                buffer: buffer.clone(),
-                                text,
-                                original: original.clone(),
-                            },
-                        ),
+                        Task::batch([
+                            self.focus(),
+                            Task::perform(
+                                async move {
+                                    translate_local(&to_translate, "es", "en")
+                                        .await
+                                        .unwrap_or(to_translate)
+                                },
+                                move |text| Message::TranslatedInput {
+                                    buffer: buffer.clone(),
+                                    text,
+                                    original: original.clone(),
+                                },
+                            ),
+                        ]),
                         None,
                     );
                     // IRCv3 draft/multiline forbids messages consisting
@@ -3246,7 +3856,7 @@ impl State {
                     if let Some(Err(error)) = self.parsed.get(check_line) {
                         self.notice = Some(Notice::Error(error.to_string()));
 
-                        return (Task::none(), None);
+                        return (self.focus(), None);
                     } else if let Some((position, line, error)) =
                         self.parsed.iter().enumerate().find_map(
                             |(position, parsed)| {
@@ -3289,7 +3899,7 @@ impl State {
                             position + 1
                         )));
 
-                        return (Task::none(), None);
+                        return (self.focus(), None);
                     }
 
                     self.completion.reset();
@@ -3545,6 +4155,10 @@ impl State {
             Message::Escape => {
                 if self.editing_nick {
                     self.editing_nick = false;
+                    (self.focus(), None)
+                } else if self.emoji_picker_open {
+                    self.emoji_picker_open = false;
+                    self.emoji_search.clear();
                     (self.focus(), None)
                 } else {
                     (Task::none(), None)
@@ -5247,7 +5861,13 @@ impl State {
     }
 
     pub fn close_picker(&mut self) -> bool {
-        self.completion.close_picker()
+        let mut closed = self.completion.close_picker();
+        if self.emoji_picker_open {
+            self.emoji_picker_open = false;
+            self.emoji_search.clear();
+            closed = true;
+        }
+        closed
     }
 
     pub fn clear_draft_reply(

@@ -158,11 +158,18 @@ impl Empty {
                 super::right_panel::Action::Scrolled(scroll) => {
                     self.right_panel.viewport_height =
                         scroll.viewport.bounds.height;
+                    self.right_panel.content_height =
+                        scroll.viewport.content.height;
+                    self.right_panel.scroll_offset_y =
+                        scroll.viewport.absolute_offset().y;
                     if self.right_panel.mode == super::right_panel::Mode::Config
                     {
                         self.right_panel.config_scroll_offset =
                             scroll.viewport.absolute_offset();
                     }
+                    (Task::none(), None)
+                }
+                super::right_panel::Action::UserListViewportResized(_) => {
                     (Task::none(), None)
                 }
                 super::right_panel::Action::SearchChanged(q) => {

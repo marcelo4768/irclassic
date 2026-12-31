@@ -77,6 +77,13 @@ fn filtered_events(
             modifiers,
             ..
         }) if c.as_str() == "c" && modifiers.command() => Some(Event::Copy),
+        // Enter consumed by a focused text input (for example the inbox
+        // `on_submit`) must never leak into global keyboard handlers such as
+        // the right-panel user list or sidebar navigation.
+        iced::Event::Keyboard(keyboard::Event::KeyPressed {
+            key: keyboard::Key::Named(keyboard::key::Named::Enter),
+            ..
+        }) if !ignored(status) => None,
         iced::Event::Mouse(mouse::Event::ButtonPressed {
             button: mouse::Button::Left,
             ..

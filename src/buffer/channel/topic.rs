@@ -8,14 +8,14 @@ use iced::advanced::widget::Tree;
 use iced::advanced::{Layout, Shell, mouse};
 use iced::widget::text::LineHeight;
 use iced::widget::{button, column, container, mouse_area, row, text};
-use iced::{Alignment, Color, Length, padding};
+use iced::{Alignment, Border, Color, Length, padding};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
 use super::context_menu::{self, Context, UrlContext, UserContext};
 use crate::widget::user_display::UserDisplay;
 use crate::widget::{
-    Element, Renderer, decorate, double_pass, message_content, selectable_text,
+    Element, Renderer, decorate, double_pass, message_content,
 };
 use crate::{Theme, font, theme};
 
@@ -27,6 +27,13 @@ pub enum Event {
     ToggleExpand,
     HoldStart,
     HoldCancel,
+    DragHoldStart,
+    DragHoldCancel,
+    DragWindow,
+    Collapse,
+    Expand,
+    CopyText(String),
+    DisableTopic,
 }
 
 #[derive(Debug, Clone)]
@@ -36,6 +43,20 @@ pub enum Message {
     ToggleExpand,
     HoldStart,
     HoldCancel,
+    DragHoldStart,
+    DragHoldCancel,
+    DragWindow,
+    Collapse,
+    Expand,
+    CopyText(String),
+    DisableTopic,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TopicMenuEntry {
+    Copy,
+    Hide,
+    Remove,
 }
 
 pub fn update(message: Message) -> Option<Event> {
@@ -57,6 +78,13 @@ pub fn update(message: Message) -> Option<Event> {
         Message::ToggleExpand => Some(Event::ToggleExpand),
         Message::HoldStart => Some(Event::HoldStart),
         Message::HoldCancel => Some(Event::HoldCancel),
+        Message::DragHoldStart => Some(Event::DragHoldStart),
+        Message::DragHoldCancel => Some(Event::DragHoldCancel),
+        Message::DragWindow => Some(Event::DragWindow),
+        Message::Collapse => Some(Event::Collapse),
+        Message::Expand => Some(Event::Expand),
+        Message::CopyText(text) => Some(Event::CopyText(text)),
+        Message::DisableTopic => Some(Event::DisableTopic),
         Message::Link(message::Link::GoToMessage(..))
         | Message::Link(message::Link::ExpandMessage(..))
         | Message::Link(message::Link::ContractMessage(..)) => None,
@@ -73,7 +101,7 @@ pub fn view<'a>(
     who: Option<&'a User>,
     time: Option<&'a Timestamp>,
     expanded: bool,
-    right_panel_hidden: bool,
+    collapsed: bool,
     users: Option<&'a ChannelUsers>,
     our_user: Option<&'a User>,
     config: &'a Config,
@@ -84,6 +112,69 @@ pub fn view<'a>(
 ) -> Element<'a, Message> {
     let base_font_size = config.font.size.map_or(theme::TEXT_SIZE, f32::from);
     let topic_font_size = (base_font_size - 3.0).max(8.0);
+
+    if collapsed {
+        let collapsed_btn = button(
+            container(
+                text("\u{1F440}")
+                    .line_height(LineHeight::Relative(1.0))
+                    .size(22),
+            )
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(Alignment::Center)
+            .align_y(Alignment::Center),
+        )
+        .padding(0)
+        .width(38)
+        .height(38)
+        .style(|theme: &Theme, status| {
+            let hovered = matches!(
+                status,
+                button::Status::Hovered | button::Status::Pressed
+            );
+            button::Style {
+                background: Some(Color::TRANSPARENT.into()),
+                text_color: theme.styles().text.primary.color,
+                border: Border {
+                    radius: 19.0.into(),
+                    width: 1.0,
+                    color: if hovered {
+                        Color::WHITE
+                    } else {
+                        Color::from_rgb8(0x2c, 0x33, 0x3f)
+                    },
+                },
+                ..Default::default()
+            }
+        })
+        .on_press(Message::Expand);
+
+        let placeholder = container(
+            text("")
+                .size(topic_font_size)
+                .font(font::PRIMARY.clone()),
+        )
+        .width(Length::Fill);
+
+        let row = row![
+            container(placeholder)
+                .width(Length::Fill)
+                .padding(padding::vertical(6)),
+            container(collapsed_btn)
+                .align_y(Alignment::End)
+                .align_x(Alignment::End),
+        ]
+        .spacing(8)
+        .width(Length::Fill)
+        .align_y(Alignment::End);
+
+        return container(row)
+            .width(Length::Fill)
+            .padding(padding::left(12).right(6).vertical(4))
+            .style(|_: &Theme| container::Style::default())
+            .into();
+    }
 
     let set_by = expanded.then(|| {
         who.map(|user| {
@@ -104,8 +195,8 @@ pub fn view<'a>(
 
             let content = context_menu::user(
                 user_display.into_element(
-                    user, false, false, None, None, false, true, false, theme,
-                    config,
+                    user, false, false, None, None, false, false, false,
+                    theme, config,
                 ),
                 server,
                 prefix,
@@ -122,10 +213,14 @@ pub fn view<'a>(
             );
 
             let mut content = row![
-                selectable_text("set by ")
+                text("set by ")
                     .size(topic_font_size)
                     .font(font::PRIMARY.clone())
-                    .style(theme::selectable_text::topic),
+                    .style(move |theme: &Theme| {
+                        iced::widget::text::Style {
+                            color: theme::selectable_text::topic(theme).color,
+                        }
+                    }),
                 content,
             ];
 
@@ -133,10 +228,14 @@ pub fn view<'a>(
                 rfc2822_from_timestamp(*time, TimeZone::system()).ok()
             }) {
                 content = content.push(
-                    selectable_text(format!(" at {rfc2822}"))
+                    text(format!(" at {rfc2822}"))
                         .size(topic_font_size)
                         .font(font::PRIMARY.clone())
-                        .style(theme::selectable_text::topic),
+                        .style(move |theme: &Theme| {
+                            iced::widget::text::Style {
+                                color: theme::selectable_text::topic(theme).color,
+                            }
+                        }),
                 );
             }
 
@@ -144,7 +243,7 @@ pub fn view<'a>(
         })
     });
 
-    let rich_topic = message_content::with_context(
+    let rich_topic = message_content::with_context_non_selectable(
         content,
         &[],
         server,
@@ -268,8 +367,11 @@ pub fn view<'a>(
         }
     });
 
-    let eye_btn =
-        decorate(mouse_area(eye_btn_visual).on_exit(Message::HoldCancel))
+    let eye_btn = decorate(
+        mouse_area(eye_btn_visual)
+            .on_exit(Message::HoldCancel)
+            .on_right_press(Message::Collapse),
+    )
             .update(
                 |pressed_at: &mut Option<Instant>,
                  inner: &mut Element<'a, Message>,
@@ -300,7 +402,7 @@ pub fn view<'a>(
                             if let Some(start) = pressed_at.take() {
                                 shell.publish(Message::HoldCancel);
                                 if cursor.is_over(layout.bounds())
-                                    && start.elapsed() < Duration::from_secs(1)
+                                    && start.elapsed() < Duration::from_millis(450)
                                 {
                                     shell.publish(Message::ToggleExpand);
                                 }
@@ -310,10 +412,138 @@ pub fn view<'a>(
                     }
                 },
             );
+    let text_area: Element<'a, Message> = decorate(text_area)
+        .update(
+            |pressed_at: &mut Option<(Instant, iced::Point)>,
+             inner: &mut Element<'a, Message>,
+             tree: &mut Tree,
+             event: &iced::Event,
+             layout: Layout,
+             cursor: mouse::Cursor,
+             renderer: &Renderer,
+             shell: &mut Shell<'_, Message>,
+             viewport: &iced::Rectangle| {
+                const HOLD_DURATION: Duration = Duration::from_millis(450);
+                const DRAG_DISTANCE: f32 = 4.0;
+
+                match event {
+                    iced::Event::Mouse(mouse::Event::ButtonPressed {
+                        button: mouse::Button::Left,
+                        ..
+                    }) if cursor.is_over(layout.bounds()) => {
+                        if let Some(position) = cursor.position() {
+                            *pressed_at = Some((Instant::now(), position));
+                            shell.publish(Message::DragHoldStart);
+                        }
+                    }
+                    iced::Event::Mouse(mouse::Event::CursorMoved {
+                        position,
+                    }) => {
+                        if let Some((_, start)) = *pressed_at {
+                            let dx = position.x - start.x;
+                            let dy = position.y - start.y;
+                            if dx * dx + dy * dy
+                                >= DRAG_DISTANCE * DRAG_DISTANCE
+                            {
+                                *pressed_at = None;
+                                shell.publish(Message::DragHoldCancel);
+                                shell.publish(Message::DragWindow);
+                                shell.capture_event();
+                                return;
+                            }
+                        }
+                    }
+                    iced::Event::Mouse(mouse::Event::ButtonReleased(
+                        mouse::Button::Left,
+                    )) => {
+                        if let Some((started, _)) = pressed_at.take() {
+                            shell.publish(Message::DragHoldCancel);
+                            if started.elapsed() >= HOLD_DURATION {
+                                shell.capture_event();
+                                return;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+
+                inner.as_widget_mut().update(
+                    tree, event, layout, cursor, renderer, shell, viewport,
+                );
+            },
+        )
+        .mouse_interaction(
+            |_state: &Option<(Instant, iced::Point)>,
+             inner: &Element<'a, Message>,
+             tree: &Tree,
+             layout: Layout,
+             cursor: mouse::Cursor,
+             viewport: &iced::Rectangle,
+             renderer: &Renderer| {
+                if cursor.is_over(layout.bounds()) {
+                    if inner.as_widget().mouse_interaction(
+                        tree, layout, cursor, viewport, renderer,
+                    ) == mouse::Interaction::Pointer
+                    {
+                        mouse::Interaction::Pointer
+                    } else {
+                        mouse::Interaction::AllScroll
+                    }
+                } else {
+                    mouse::Interaction::None
+                }
+            },
+        )
+        .into();
+
+    let topic_text = content.text().into_owned();
+    let text_area_container: Element<'a, Message> = container(text_area)
+        .width(Length::Fill)
+        .padding(padding::vertical(6))
+        .into();
+    let text_area_with_menu: Element<'a, Message> =
+        crate::widget::context_menu::context_menu(
+            crate::widget::context_menu::MouseButton::Right,
+            crate::widget::context_menu::Anchor::Cursor,
+            crate::widget::context_menu::ToggleBehavior::KeepOpen,
+            None,
+            text_area_container,
+            vec![
+                TopicMenuEntry::Copy,
+                TopicMenuEntry::Hide,
+                TopicMenuEntry::Remove,
+            ],
+            move |entry, length| {
+                let (label, message): (&'static str, Message) = match entry {
+                    TopicMenuEntry::Copy => (
+                        crate::screen::dashboard::tr("Copy", "Copiar"),
+                        Message::CopyText(topic_text.clone()),
+                    ),
+                    TopicMenuEntry::Hide => (
+                        crate::screen::dashboard::tr("Hide", "Ocultar"),
+                        Message::Collapse,
+                    ),
+                    TopicMenuEntry::Remove => (
+                        crate::screen::dashboard::tr("Remove", "Remover"),
+                        Message::DisableTopic,
+                    ),
+                };
+                button(text(label))
+                    .width(length)
+                    .padding(config.context_menu.padding.entry)
+                    .style(|theme, status| {
+                        theme::button::context_menu_entry(
+                            theme, status, false,
+                        )
+                    })
+                    .on_press(message)
+                    .into()
+            },
+        )
+        .into();
+
     let bubble_content = row![
-        container(text_area)
-            .width(Length::Fill)
-            .padding(padding::vertical(6)),
+        text_area_with_menu,
         container(eye_btn)
             .align_y(Alignment::End)
             .align_x(Alignment::End),
@@ -321,26 +551,21 @@ pub fn view<'a>(
     .spacing(8)
     .width(Length::Fill)
     .align_y(Alignment::End);
-    let right_reserve = if right_panel_hidden {
-        let panel_width = config
-            .buffer
-            .channel
-            .nicklist
-            .width
-            .unwrap_or(228.0)
-            .max(228.0);
-        panel_width + 8.0
-    } else {
-        8.0
-    };
-
-    container(
-        container(bubble_content)
-            .width(Length::Fill)
-            .padding(padding::left(12).right(6).vertical(4))
-            .style(theme::container::buffer_text_input),
-    )
-    .width(Length::Fill)
-    .padding(padding::top(8).bottom(4).left(8).right(right_reserve))
-    .into()
+    let line_skin = crate::screen::dashboard::line_skin_enabled();
+    container(bubble_content)
+        .width(Length::Fill)
+        .padding(padding::left(12).right(6).vertical(4))
+        .style(move |theme: &Theme| {
+            let mut st = theme::container::buffer_text_input(theme);
+            if line_skin {
+                st.background = None;
+                st.border = Border {
+                    radius: 10.0.into(),
+                    width: 1.5,
+                    color: theme.styles().buffer.background_text_input,
+                };
+            }
+            st
+        })
+        .into()
 }

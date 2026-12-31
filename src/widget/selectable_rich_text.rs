@@ -56,6 +56,7 @@ pub struct Rich<
     align_y: alignment::Vertical,
     class: Theme::Class<'a>,
     on_link: Option<Box<dyn Fn(Link) -> Message + 'a>>,
+    selectable: bool,
 
     context_menus: Vec<Element<'a, Message, Theme, Renderer>>,
     marker: PhantomData<Entry>,
@@ -81,6 +82,7 @@ where
             align_y: alignment::Vertical::Top,
             class: Theme::default(),
             on_link: None,
+            selectable: true,
 
             context_menus: vec![],
             marker: PhantomData,
@@ -188,6 +190,12 @@ where
     /// Sets the message handler for link clicks on the [`Rich`] text.
     pub fn on_link(mut self, on_link: impl Fn(Link) -> Message + 'a) -> Self {
         self.on_link = Some(Box::new(on_link));
+        self
+    }
+
+    /// Enables or disables mouse text selection.
+    pub fn selectable(mut self, selectable: bool) -> Self {
+        self.selectable = selectable;
         self
     }
 
@@ -438,15 +446,21 @@ where
                     && let Some(span) = state.paragraph.hit_span(position)
                 {
                     state.span_pressed = Some(span);
-                    shell.capture_event();
+                    if self.selectable {
+                        shell.capture_event();
+                    }
                 }
 
-                if let Some(cursor) = cursor.position() {
-                    state.interaction =
-                        Interaction::Selecting(selection::Raw {
-                            start: cursor,
-                            end: cursor,
-                        });
+                if self.selectable {
+                    if let Some(cursor) = cursor.position() {
+                        state.interaction =
+                            Interaction::Selecting(selection::Raw {
+                                start: cursor,
+                                end: cursor,
+                            });
+                    } else {
+                        state.interaction = Interaction::Idle;
+                    }
                 } else {
                     state.interaction = Interaction::Idle;
                 }
@@ -556,15 +570,20 @@ where
                     }
                 }
 
-                if let Interaction::Selecting(raw) = state.interaction {
-                    state.interaction = Interaction::Selected(raw);
+                if self.selectable {
+                    if let Interaction::Selecting(raw) = state.interaction {
+                        state.interaction = Interaction::Selected(raw);
+                    } else {
+                        state.interaction = Interaction::Idle;
+                    }
                 } else {
                     state.interaction = Interaction::Idle;
                 }
             }
             iced::Event::Mouse(mouse::Event::CursorMoved { .. })
             | iced::Event::Touch(touch::Event::FingerMoved { .. }) => {
-                if let Some(cursor) = cursor.position()
+                if self.selectable
+                    && let Some(cursor) = cursor.position()
                     && let Interaction::Selecting(raw) = &mut state.interaction
                 {
                     raw.end = cursor;
@@ -720,10 +739,11 @@ where
             }
         }
 
-        if let Some(selection) = state
-            .interaction
-            .selection()
-            .and_then(|raw| raw.resolve(bounds))
+        if self.selectable
+            && let Some(selection) = state
+                .interaction
+                .selection()
+                .and_then(|raw| raw.resolve(bounds))
         {
             let size = self.size.unwrap_or_else(|| renderer.text_size());
             let line_height_rel =
@@ -800,8 +820,10 @@ where
         if state.hovered {
             if state.link_hovered || state.spoiler_hovered {
                 mouse::Interaction::Pointer
-            } else {
+            } else if self.selectable {
                 mouse::Interaction::Text
+            } else {
+                mouse::Interaction::None
             }
         } else {
             mouse::Interaction::None

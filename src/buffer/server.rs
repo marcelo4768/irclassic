@@ -434,6 +434,7 @@ pub fn view<'a>(
                 theme,
                 filehost_url,
                 sidebar.effective_right_panel_width(config),
+                false,
             )
             .map(Message::InputView)
         ]
@@ -858,11 +859,21 @@ impl Server {
                 super::right_panel::Action::Scrolled(scroll) => {
                     self.right_panel.viewport_height =
                         scroll.viewport.bounds.height;
+                    self.right_panel.content_height =
+                        scroll.viewport.content.height;
+                    self.right_panel.scroll_offset_y =
+                        scroll.viewport.absolute_offset().y;
+                    self.right_panel.viewport_known =
+                        self.right_panel.mode
+                            == super::right_panel::Mode::NickList;
                     if self.right_panel.mode == super::right_panel::Mode::Config
                     {
                         self.right_panel.config_scroll_offset =
                             scroll.viewport.absolute_offset();
                     }
+                    (Task::none(), None)
+                }
+                super::right_panel::Action::UserListViewportResized(_) => {
                     (Task::none(), None)
                 }
                 super::right_panel::Action::RemoveRecentEmoji(emoji) => {

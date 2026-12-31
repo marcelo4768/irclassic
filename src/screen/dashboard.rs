@@ -634,6 +634,56 @@ fn save_graphical_emojis_mode(mode: GraphicalEmojisMode) {
     }
     let _ = std::fs::write(path, mode.to_code());
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EmojiPickerMode {
+    Panel,
+    Floating,
+}
+
+impl EmojiPickerMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Panel => tr("Panel", "Panel"),
+            Self::Floating => tr("Floating", "Flotante"),
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::Panel => Self::Floating,
+            Self::Floating => Self::Panel,
+        }
+    }
+
+    fn from_code(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "floating" | "flotante" | "float" | "1" => Self::Floating,
+            _ => Self::Panel,
+        }
+    }
+
+    fn to_code(self) -> &'static str {
+        match self {
+            Self::Panel => "panel",
+            Self::Floating => "floating",
+        }
+    }
+}
+
+pub fn load_emoji_picker_mode() -> EmojiPickerMode {
+    let path = environment::data_dir().join("emoji_picker_mode.txt");
+    std::fs::read_to_string(path)
+        .map_or(EmojiPickerMode::Panel, |s| EmojiPickerMode::from_code(&s))
+}
+
+fn save_emoji_picker_mode(mode: EmojiPickerMode) {
+    let path = environment::data_dir().join("emoji_picker_mode.txt");
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(path, mode.to_code());
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SendButtonMode {
     Right,
@@ -758,13 +808,49 @@ fn save_graphical_nick_button(enabled: bool) {
     let _ = std::fs::write(path, if enabled { "1" } else { "0" });
 }
 
-pub fn load_graphical_topic_mode() -> ZoneMode {
-    let path = environment::data_dir().join("graphical_zone_topic.txt");
-    std::fs::read_to_string(path)
-        .map_or(ZoneMode::Off, |s| ZoneMode::from_code(&s))
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TopicMode {
+    On,
+    Off,
 }
 
-fn save_graphical_topic_mode(mode: ZoneMode) {
+impl TopicMode {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::On => "On",
+            Self::Off => "Off",
+        }
+    }
+
+    pub fn next(self) -> Self {
+        match self {
+            Self::On => Self::Off,
+            Self::Off => Self::On,
+        }
+    }
+
+    fn from_code(s: &str) -> Self {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "off" | "0" => Self::Off,
+            _ => Self::On,
+        }
+    }
+
+    fn to_code(self) -> &'static str {
+        match self {
+            Self::On => "on",
+            Self::Off => "off",
+        }
+    }
+}
+
+pub fn load_graphical_topic_mode() -> TopicMode {
+    let path = environment::data_dir().join("graphical_zone_topic.txt");
+    std::fs::read_to_string(path)
+        .map_or(TopicMode::Off, |s| TopicMode::from_code(&s))
+}
+
+fn save_graphical_topic_mode(mode: TopicMode) {
     let path = environment::data_dir().join("graphical_zone_topic.txt");
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
@@ -1977,7 +2063,7 @@ pub struct Dashboard {
     pub chat_border_line: bool,
     pub buttons_auto_hide: bool,
     pub terminal_skin: bool,
-    pub graphical_topic_mode: ZoneMode,
+    pub graphical_topic_mode: TopicMode,
     pub graphical_panel_mode: ZoneMode,
     pub graphical_buttons_mode: ZoneMode,
     pub graphical_inbox_mode: InboxMode,
@@ -2089,6 +2175,7 @@ pub enum Message {
     CycleGraphicalButtonsMode,
     CycleGraphicalInboxMode,
     CycleGraphicalEmojisMode,
+    CycleEmojiPickerMode,
     CycleSendButtonMode,
     ToggleGraphicalNickButton,
     ToggleGraphicalLineSkin,
@@ -4672,7 +4759,7 @@ impl Dashboard {
                 self.graphical_topic_mode = self.graphical_topic_mode.next();
                 save_graphical_topic_mode(self.graphical_topic_mode);
                 let enabled =
-                    !matches!(self.graphical_topic_mode, ZoneMode::Off);
+                    matches!(self.graphical_topic_mode, TopicMode::On);
                 let show_muted = self.buffer_settings.show_muted;
                 self.buffer_settings = dashboard::BufferSettings::default();
                 self.buffer_settings.show_muted = show_muted;
@@ -4747,6 +4834,11 @@ impl Dashboard {
             Message::CycleGraphicalEmojisMode => {
                 self.graphical_emojis_mode = self.graphical_emojis_mode.next();
                 save_graphical_emojis_mode(self.graphical_emojis_mode);
+                return (Task::none(), None);
+            }
+            Message::CycleEmojiPickerMode => {
+                let next = load_emoji_picker_mode().next();
+                save_emoji_picker_mode(next);
                 return (Task::none(), None);
             }
             Message::CycleSendButtonMode => {
@@ -6262,6 +6354,22 @@ impl Dashboard {
                     None,
                 );
             }
+            buffer::Event::DisableTopicBar => {
+                self.graphical_topic_mode = TopicMode::Off;
+                save_graphical_topic_mode(TopicMode::Off);
+                let show_muted = self.buffer_settings.show_muted;
+                self.buffer_settings = dashboard::BufferSettings::default();
+                self.buffer_settings.show_muted = show_muted;
+                self.last_changed = Some(Instant::now());
+                if let Err(err) =
+                    set_topic_banner_enabled_in_config(false)
+                {
+                    log::error!(
+                        "Failed to disable topic_banner in config.toml: {err}"
+                    );
+                }
+                return (self.reload_config(), None);
+            }
             buffer::Event::ContextMenu(event) => {
                 let mut tasks = if matches!(
                     event,
@@ -7206,6 +7314,7 @@ impl Dashboard {
                     PS::CycleInbox => Message::CycleGraphicalInboxMode,
                     PS::CycleTitleBar => Message::CycleTitleBarMode,
                     PS::CycleEmojis => Message::CycleGraphicalEmojisMode,
+                    PS::CycleEmojiPickerMode => Message::CycleEmojiPickerMode,
                     PS::CycleSend => Message::CycleSendButtonMode,
                     PS::ToggleSidebarVisibility => {
                         return (self.toggle_sidebar_visibility(), None);
@@ -7580,6 +7689,15 @@ impl Dashboard {
                     return self.refocus_pane();
                 }
 
+                let emoji_picker_closed =
+                    self.get_focused_mut().is_some_and(|(_, _, state)| {
+                        state.buffer.is_emoji_picker_open()
+                            && state.buffer.close_picker()
+                    });
+                if emoji_picker_closed {
+                    return self.refocus_pane();
+                }
+
                 if let Some((window, pane, state)) = self.get_focused() {
                     if state.buffer.has_selected_nick() {
                         return Task::done(Message::Pane(
@@ -7661,7 +7779,14 @@ impl Dashboard {
                     )
                 })
             }
-            LeftClick => self.exit_focus_mode_task().unwrap_or_else(Task::none),
+            LeftClick => {
+                if let Some((_, _, state)) = self.get_focused_mut()
+                    && let Buffer::Channel(channel) = &mut state.buffer
+                {
+                    channel.right_panel.user_list_focused = false;
+                }
+                self.exit_focus_mode_task().unwrap_or_else(Task::none)
+            }
             ResetFocus => {
                 // While the action menu is open, its overlay handles clicks
                 if self
@@ -7885,6 +8010,7 @@ impl Dashboard {
                             Key::Named(Named::Enter),
                             Modifiers::empty(),
                         ))
+                        && state.buffer.is_user_list_focused()
                     {
                         Some(buffer::channel::Message::NickListOpenSelected)
                     } else {

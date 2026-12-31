@@ -13,7 +13,7 @@ use data::{Config, Server, User, buffer, isupport, metadata, target};
 use iced::widget::text::LineHeight;
 use iced::widget::{
     Scrollable, Space, button, column, container, mouse_area, row, scrollable,
-    svg, text_input,
+    sensor, svg, text_input,
 };
 use iced::{Alignment, Border, Color, Length, mouse, padding};
 
@@ -191,6 +191,43 @@ fn panel_search_box_height(config: &Config) -> f32 {
     font_size * line_height + 16.0
 }
 
+pub fn user_row_height(config: &Config) -> f32 {
+    let font_size = config.font.size.map_or(theme::TEXT_SIZE, f32::from);
+    // Matches iced's default `LineHeight::Relative` used by user display text.
+    let line_height = config.font.line_height.unwrap_or(1.375);
+    font_size * line_height + 4.0
+}
+
+pub fn user_list_item_stride(config: &Config) -> f32 {
+    // User rows are stacked with zero spacing in the right-panel list.
+    user_row_height(config)
+}
+
+pub fn fallback_user_list_viewport_height(
+    pane_height: f32,
+    config: &Config,
+) -> f32 {
+    let terminal = crate::screen::dashboard::terminal_skin_enabled();
+    let font_size = config.font.size.map_or(theme::TEXT_SIZE, f32::from);
+    let input_row_height = (font_size * 1.2 + 21.0).round();
+    let input_view_height =
+        input_row_height + if terminal { 8.0 } else { 16.0 };
+    let search_height = if terminal {
+        60.0
+    } else {
+        panel_search_box_height(config)
+    };
+    let panel_vertical_chrome = if terminal {
+        12.0
+    } else {
+        // Panel top/bottom padding, panel column spacing and list bubble padding.
+        8.0 + 8.0 + 8.0 + 12.0
+    };
+
+    (pane_height - input_view_height - search_height - panel_vertical_chrome)
+        .max(user_row_height(config))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mode {
     #[default]
@@ -259,6 +296,7 @@ pub enum PanelSetting {
     CycleInbox,
     CycleTitleBar,
     CycleEmojis,
+    CycleEmojiPickerMode,
     CycleSend,
     ToggleSidebarVisibility,
     CycleSidebarOnlyPosition,
@@ -303,6 +341,7 @@ enum AiInputMenuEntry {
 pub enum Action {
     ContextMenu(context_menu::Message),
     Scrolled(scrollable::Scroll),
+    UserListViewportResized(f32),
     SearchChanged(String),
     FocusSearch,
     BlurSearch,
@@ -374,6 +413,10 @@ pub struct State {
     pub prev_mode: Mode,
     pub emoji_category: crate::emoji::Category,
     pub scroll_id: iced::widget::Id,
+    pub scroll_offset_y: f32,
+    pub content_height: f32,
+    pub viewport_known: bool,
+    pub user_list_focused: bool,
     pub config_scroll_offset: scrollable::AbsoluteOffset,
     pub search_id: iced::widget::Id,
     pub search: String,
@@ -594,6 +637,10 @@ impl State {
             prev_mode: default_mode,
             emoji_category: crate::emoji::Category::Recent,
             scroll_id: iced::widget::Id::unique(),
+            scroll_offset_y: 0.0,
+            content_height: 0.0,
+            viewport_known: false,
+            user_list_focused: false,
             config_scroll_offset: scrollable::AbsoluteOffset::default(),
             search_id: iced::widget::Id::unique(),
             search: String::new(),
@@ -1600,6 +1647,11 @@ fn build_config_rows<'a>(
             PanelSetting::CycleEmojis,
         ),
         (
+            dash::tr("Emoji picker", "Selector de emojis"),
+            Some(dash::load_emoji_picker_mode().label().into()),
+            PanelSetting::CycleEmojiPickerMode,
+        ),
+        (
             dash::tr("Send", "Enviar"),
             Some(dash::load_send_button_mode().label().into()),
             PanelSetting::CycleSend,
@@ -1948,9 +2000,67 @@ pub fn window_controls_top_padding() -> f32 {
     WINDOW_CONTROLS_TOP_PADDING
 }
 
+pub fn window_controls_bubble_height(config: &Config) -> f32 {
+    panel_search_box_height(config).max(WINDOW_CONTROL_SIZE)
+}
+
 pub fn window_controls_overlay_height(config: &Config) -> f32 {
-    WINDOW_CONTROLS_TOP_PADDING
-        + panel_search_box_height(config).max(WINDOW_CONTROL_SIZE)
+    WINDOW_CONTROLS_TOP_PADDING + window_controls_bubble_height(config)
+}
+
+fn window_controls_bubble_style(
+    theme: &Theme,
+    line_skin: bool,
+) -> container::Style {
+    if line_skin {
+        container::Style {
+            background: None,
+            border: Border {
+                radius: 10.0.into(),
+                width: 0.0,
+                color: Color::TRANSPARENT,
+            },
+            ..Default::default()
+        }
+    } else {
+        let mut style = theme::container::buffer_text_input(theme);
+        style.background =
+            Some(theme.styles().buffer.background_text_input.into());
+        style
+    }
+}
+
+pub fn window_controls_bubble<'a>(
+    sidebar: &'a Sidebar,
+    config: &'a Config,
+    is_empty_header: bool,
+) -> Element<'a, Action> {
+    let line_skin = crate::screen::dashboard::line_skin_enabled();
+    let (spacing, horizontal_padding) = if is_empty_header {
+        (2.0, 2.0)
+    } else {
+        (6.0, 6.0)
+    };
+    let raw_header: Element<'a, Action> = container(
+        build_window_header_row(
+            sidebar,
+            is_empty_header,
+            line_skin,
+            spacing,
+        ),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(window_controls_bubble_height(config)))
+    .padding(padding::horizontal(horizontal_padding))
+    .align_y(Alignment::Center)
+    .style(move |theme: &Theme| {
+        window_controls_bubble_style(theme, line_skin)
+    })
+    .into();
+    apply_buttons_visibility(
+        raw_header,
+        crate::screen::dashboard::load_graphical_buttons_mode(),
+    )
 }
 
 fn build_window_header_row<'a>(
@@ -2326,15 +2436,7 @@ pub fn window_controls_header<'a>(
     .height(Length::Fixed(WINDOW_CONTROL_SIZE))
     .padding(padding::horizontal(4))
     .align_y(Alignment::Center)
-    .style(move |_theme: &Theme| container::Style {
-        background: Some(Color::TRANSPARENT.into()),
-        border: Border {
-            radius: 20.0.into(),
-            width: 0.0,
-            color: Color::TRANSPARENT,
-        },
-        ..Default::default()
-    })
+    .style(move |theme: &Theme| window_controls_bubble_style(theme, line_skin))
     .into();
     apply_buttons_visibility(
         raw_header,
@@ -2382,14 +2484,8 @@ pub fn view<'a>(
     .height(Length::Fixed(header_height))
     .padding(padding::horizontal(10))
     .align_y(Alignment::Center)
-    .style(move |_theme: &Theme| container::Style {
-        background: Some(Color::TRANSPARENT.into()),
-        border: Border {
-            radius: 20.0.into(),
-            width: 0.0,
-            color: Color::TRANSPARENT,
-        },
-        ..Default::default()
+    .style(move |theme: &Theme| {
+        window_controls_bubble_style(theme, line_skin)
     })
     .into();
 
@@ -2423,14 +2519,7 @@ pub fn view<'a>(
                     .right(8),
             ),
         };
-        let min_header_width = if is_empty_header {
-            // 3 window buttons + lang button + 4 gaps + raw_header horizontal padding + outer horizontal padding + drag space
-            WINDOW_CONTROL_SIZE * 3.0 + 32.0 + 40.0 + 20.0 + 16.0 + 16.0
-        } else {
-            // 3 window buttons + 3 gaps + raw_header horizontal padding + outer horizontal padding + drag space
-            WINDOW_CONTROL_SIZE * 3.0 + 30.0 + 20.0 + 16.0 + 16.0
-        };
-        let header_width = (base_width + 16.0).max(min_header_width);
+        let header_width = sidebar.effective_right_panel_width(config);
         return container(
             container(header_box)
                 .width(Length::Fixed(header_width))
@@ -2568,7 +2657,7 @@ pub fn view<'a>(
                                 container::Style {
                                     border: Border {
                                         color,
-                                        width: 2.0,
+                                        width: 1.5,
                                         radius: 4.0.into(),
                                     },
                                     ..Default::default()
@@ -2608,7 +2697,7 @@ layout, cursor, viewport,
 },
 )
 .into();
-                        context_menu::user(
+                        context_menu::user_selectable(
                             clipped_box,
                             server,
                             prefix,
@@ -3502,6 +3591,10 @@ layout, cursor, viewport,
         theme::scrollable::primary
     })
     .smooth_scroll(config.runtime.smooth_scrolling);
+
+    let list_scroll = sensor(list_scroll).on_resize(|size| {
+        Action::UserListViewportResized(size.height)
+    });
 
     let use_emoticons_cat = crate::screen::dashboard::emoticons_enabled();
 
