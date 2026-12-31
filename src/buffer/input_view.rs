@@ -9,7 +9,7 @@ use data::capabilities::{
     MultilineBatchKind, MultilineLimits, multiline_concat_lines,
 };
 use data::client::{self, ClientsContext};
-use data::config::buffer::text_input::{AutoFormat, Autocomplete, KeyBindings};
+use data::config::buffer::text_input::{AutoFormat, Autocomplete};
 use data::dashboard::BufferAction;
 use data::history::filter::FilterChain;
 use data::history::{self, model, storage};
@@ -22,10 +22,10 @@ use data::{Config, User, command, message, metadata, shortcut};
 use iced::advanced::widget::Tree;
 use iced::advanced::{Layout, Shell, mouse};
 use iced::keyboard::{Key, key};
-use iced::widget::text::{self, LineHeight, Wrapping};
+use iced::widget::text::{self, LineHeight};
 use iced::widget::{
     self, Row, Scrollable, Space, button, center, column, container,
-    mouse_area, operation, row, rule, scrollable, text_editor,
+    mouse_area, operation, row, rule, scrollable, text_editor, text_input,
 };
 use iced::{Alignment, Length, Task, clipboard, event, keyboard, padding};
 use itertools::Itertools;
@@ -36,7 +36,6 @@ use unicode_segmentation::UnicodeSegmentation;
 use self::completion::Completion;
 use self::exec::run as execute_shell_command;
 use super::message_focus::FocusDirection;
-use crate::widget::key_press::is_numpad;
 use crate::widget::user_display::UserDisplay;
 use crate::widget::{
     Element, Renderer, anchored_overlay, context_menu, decorate, double_pass,
@@ -131,6 +130,9 @@ pub enum Event {
 #[derive(Debug, Clone)]
 pub enum Message {
     Action(text_editor::Action),
+    InputChanged(String),
+    SubmitInput,
+    SelectAllInput,
     ToggleUserList,
     ExecFinished {
         buffer: Upstream,
@@ -247,12 +249,14 @@ enum Notice {
     Warning(String),
 }
 
+#[allow(dead_code)]
 fn kill_binding(
     kill: text_editor_key_bindings::Kill,
 ) -> text_editor::Binding<Message> {
     text_editor::Binding::Custom(Message::Kill(kill, true))
 }
 
+#[allow(dead_code)]
 fn platform_specific_key_bindings(
     key_press: text_editor::KeyPress,
     selection: Option<&str>,
@@ -292,6 +296,46 @@ fn paste_key_binding(
         }
         _ => None,
     }
+}
+
+struct IsInputFocused {
+    id: widget::Id,
+    focused: bool,
+}
+
+impl iced::advanced::widget::Operation for IsInputFocused {
+    fn focusable(
+        &mut self,
+        id: Option<&widget::Id>,
+        _bounds: iced::Rectangle,
+        state: &mut dyn iced::advanced::widget::operation::Focusable,
+    ) {
+        if id.is_some_and(|id| *id == self.id) && state.is_focused() {
+            self.focused = true;
+        }
+    }
+
+    fn traverse(
+        &mut self,
+        operate: &mut dyn FnMut(
+            &mut dyn iced::advanced::widget::Operation,
+        ),
+    ) {
+        if !self.focused {
+            operate(self);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum InputMenuEntry {
+    Copy,
+    Paste,
+}
+
+#[derive(Default)]
+struct InputClickState {
+    last_left_click: Option<(Instant, iced::Point)>,
 }
 
 pub fn view<'a>(
@@ -403,17 +447,30 @@ pub fn view<'a>(
             btn.into()
         });
 
+    let input_font_size =
+        config.font.size.map_or(theme::TEXT_SIZE, f32::from);
     let style = move |theme: &Theme, status| {
         let mut st = match &state.notice {
             Some(Notice::Warning(_)) => {
-                theme::text_editor::warning(theme, status)
+                let mut st = theme::text_input::primary(theme, status);
+                st.border = iced::Border {
+                    radius: 4.0.into(),
+                    width: 1.0,
+                    color: theme
+                        .styles()
+                        .text
+                        .warning
+                        .color
+                        .unwrap_or(theme.styles().text.error.color),
+                };
+                st
             }
-            Some(Notice::Error(_)) => theme::text_editor::error(theme, status),
-            None => theme::text_editor::primary(theme, status),
+            Some(Notice::Error(_)) => theme::text_input::error(theme, status),
+            None => theme::text_input::primary(theme, status),
         };
 
+        st.background = iced::Color::TRANSPARENT.into();
         if terminal {
-            st.background = iced::Color::TRANSPARENT.into();
             st.border = iced::Border {
                 radius: 0.0.into(),
                 width: 0.0,
@@ -430,119 +487,19 @@ pub fn view<'a>(
         st
     };
 
-    let text_input = text_editor(&state.input_content)
-        .font(font::PRIMARY.clone())
+    let text_input = text_input("", &state.input_text)
+        .font(font::PRIMARY.clone().into())
         .id(state.input_id.clone())
+        .size(input_font_size)
         .padding([2, 4])
-        .wrapping(Wrapping::WordOrGlyph)
-        .height(Length::Shrink)
+        .width(Length::Fill)
         .style(style)
-        .on_action(Message::Action)
-        .key_binding(move |key_press| {
-            if !key_press.is_focused {
-                return None;
-            }
+        .on_input(Message::InputChanged)
+        .on_submit(Message::SubmitInput);
 
-            // Try emacs bindings first if enabled
-            if matches!(
-                config.buffer.text_input.key_bindings,
-                KeyBindings::Emacs
-            ) && let Some(binding) =
-                text_editor_key_bindings::emacs(&key_press, kill_binding)
-            {
-                return Some(binding);
-            }
-
-            // Platform specific key bindings
-            if let Some(binding) = platform_specific_key_bindings(
-                key_press.clone(),
-                state.input_content.selection().as_deref(),
-            ) {
-                return Some(binding);
-            }
-
-            // Handling for numpad keys: treat a numpad enter the same as
-            // a normal enter; treat numpad keys as character keys when
-            // numlock is on (i.e. text.is_some())
-            let key = if key_press.physical_key
-                == iced::keyboard::key::Physical::Code(
-                    iced::keyboard::key::Code::NumpadEnter,
-                ) {
-                Cow::Owned(iced::keyboard::Key::Named(
-                    iced::keyboard::key::Named::Enter,
-                ))
-            } else if is_numpad(&key_press.physical_key)
-                && let Some(text) = &key_press.text
-            {
-                Cow::Owned(keyboard::Key::Character(text.clone()))
-            } else {
-                Cow::Borrowed(&key_press.key)
-            };
-
-            match *key {
-                // New line
-                iced::keyboard::Key::Named(
-                    iced::keyboard::key::Named::Enter,
-                ) if key_press.modifiers.shift() => {
-                    (state.input_content.line_count()
-                        < config.buffer.text_input.max_lines)
-                        .then_some(text_editor::Binding::Enter)
-                }
-                //
-                // Send
-                iced::keyboard::Key::Named(
-                    iced::keyboard::key::Named::Enter,
-                ) => Some(text_editor::Binding::Custom(if state.send_en_mode {
-                    Message::SendTranslatedEnglish
-                } else {
-                    Message::Send
-                })),
-                // Tab
-                iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab) => {
-                    Some(text_editor::Binding::Custom(Message::Tab(
-                        key_press.modifiers.shift(),
-                    )))
-                }
-                // Up
-                iced::keyboard::Key::Named(
-                    iced::keyboard::key::Named::ArrowUp,
-                ) => {
-                    let cursor_position = state.input_content.cursor().position;
-
-                    if cursor_position.line == 0 {
-                        Some(text_editor::Binding::Custom(Message::Up(
-                            key_press.modifiers.shift(),
-                        )))
-                    } else {
-                        text_editor::Binding::from_key_press(key_press)
-                    }
-                }
-                // Down
-                iced::keyboard::Key::Named(
-                    iced::keyboard::key::Named::ArrowDown,
-                ) => {
-                    let cursor_position = state.input_content.cursor().position;
-
-                    if cursor_position.line
-                        == state.input_content.line_count().saturating_sub(1)
-                    {
-                        Some(text_editor::Binding::Custom(Message::Down(
-                            key_press.modifiers.shift(),
-                        )))
-                    } else {
-                        text_editor::Binding::from_key_press(key_press)
-                    }
-                }
-                // Escape
-                iced::keyboard::Key::Named(
-                    iced::keyboard::key::Named::Escape,
-                ) => Some(text_editor::Binding::Custom(Message::Escape)),
-                _ => text_editor::Binding::from_key_press(key_press),
-            }
-        });
-
+    let input_id = state.input_id.clone();
     let text_input = decorate(text_input).update(
-        move |_state: &mut State,
+        move |click: &mut InputClickState,
               inner: &mut Element<'a, Message>,
               tree: &mut Tree,
               event: &iced::Event,
@@ -551,44 +508,121 @@ pub fn view<'a>(
               renderer: &Renderer,
               shell: &mut Shell<'_, Message>,
               viewport: &iced::Rectangle| {
-            if let event::Event::Mouse(mouse::Event::ButtonPressed {
-                button: mouse::Button::Right,
-                ..
-            }) = event
-                && cursor.is_over(layout.bounds())
-            {
-                if !has_content {
-                    shell.publish(Message::UploadSmart);
-                }
-                return;
-            }
+            let mut input_focused = || {
+                let mut operation = IsInputFocused {
+                    id: input_id.clone(),
+                    focused: false,
+                };
+                inner.as_widget_mut().operate(
+                    tree,
+                    layout,
+                    viewport,
+                    renderer,
+                    &mut operation,
+                );
+                operation.focused
+            };
 
-            if let event::Event::Mouse(mouse::Event::ButtonPressed {
-                button: mouse::Button::Middle,
-                ..
-            }) = event
-                && cursor.is_over(layout.bounds())
-            {
-                shell.publish(Message::MiddlePaste);
-                return;
+            match event {
+                event::Event::Keyboard(keyboard::Event::KeyPressed {
+                    key, ..
+                }) if !shell.is_event_captured() => match key {
+                    // Tab is handled as inbox autocompletion by the dashboard;
+                    // capture it here so the native text_input neither inserts
+                    // a literal tab nor moves focus to another widget.
+                    Key::Named(key::Named::Tab) if input_focused() => {
+                        shell.capture_event();
+                        return;
+                    }
+                    // The native single-line text_input ignores Up/Down, so
+                    // route them to sent-message history.
+                    Key::Named(key::Named::ArrowUp) if input_focused() => {
+                        shell.capture_event();
+                        shell.publish(Message::Up(false));
+                        return;
+                    }
+                    Key::Named(key::Named::ArrowDown) if input_focused() => {
+                        shell.capture_event();
+                        shell.publish(Message::Down(false));
+                        return;
+                    }
+                    _ => {}
+                },
+                event::Event::Mouse(mouse::Event::ButtonPressed {
+                    button: mouse::Button::Left,
+                    ..
+                }) => {
+                    if let Some(position) =
+                        cursor.position_over(layout.bounds())
+                    {
+                        let double_click = click.last_left_click.is_some_and(
+                            |(at, last)| {
+                                at.elapsed() < Duration::from_millis(300)
+                                    && last.distance(position) < 6.0
+                            },
+                        );
+                        click.last_left_click =
+                            Some((Instant::now(), position));
+
+                        if double_click && !shell.is_event_captured() {
+                            shell.capture_event();
+                            shell.publish(Message::SelectAllInput);
+                            return;
+                        }
+                    }
+                }
+                event::Event::Mouse(mouse::Event::ButtonPressed {
+                    button: mouse::Button::Middle,
+                    ..
+                }) if cursor.is_over(layout.bounds()) => {
+                    shell.capture_event();
+                    shell.publish(Message::MiddlePaste);
+                    return;
+                }
+                _ => {}
             }
 
             inner
                 .as_widget_mut()
                 .update(tree, event, layout, cursor, renderer, shell, viewport);
-
-            if let event::Event::Mouse(mouse::Event::ButtonReleased(
-                mouse::Button::Left,
-            )) = event
-            {
-                if state.input_content.selection().is_some() {
-                    shell.publish(Message::Copy);
-                }
-            }
         },
     );
 
-    let wrapped_input: Element<'a, Message> = text_input.into();
+    let input_has_content = has_content;
+    let wrapped_input: Element<'a, Message> = context_menu(
+        context_menu::MouseButton::Right,
+        context_menu::Anchor::Cursor,
+        context_menu::ToggleBehavior::Close,
+        Some(mouse::Interaction::Pointer),
+        text_input,
+        vec![InputMenuEntry::Copy, InputMenuEntry::Paste],
+        move |entry, length| {
+            let (label, message) = match entry {
+                InputMenuEntry::Copy => (
+                    crate::screen::dashboard::tr("Copy", "Copiar"),
+                    input_has_content.then_some(Message::Copy),
+                ),
+                InputMenuEntry::Paste => {
+                    (
+                        crate::screen::dashboard::tr("Paste", "Pegar"),
+                        Some(Message::Paste),
+                    )
+                }
+            };
+
+            button(
+                text(label)
+                    .font(font::PRIMARY.clone())
+                    .size(input_font_size - 2.0)
+                    .style(theme::text::primary),
+            )
+            .width(length)
+            .padding(config.context_menu.padding.entry)
+            .on_press_maybe(message)
+            .into()
+        },
+    )
+    .into();
 
     let maybe_upload_spinner: Option<crate::widget::Element<'a, Message>> =
         (state.uploading > 0).then(|| {
@@ -1255,7 +1289,9 @@ pub fn view<'a>(
     let input_widget =
         container(iced::widget::stack![wrapped_input, placeholder_overlay])
             .width(input_width)
-            .padding(padding::vertical(input_widget_padding_y));
+            .height(Length::Fixed(input_row_height))
+            .padding(padding::vertical(input_widget_padding_y))
+            .align_y(Alignment::Center);
 
     let center_divider: Option<Element<'a, Message>> =
         split_active.then(|| {
@@ -1322,11 +1358,41 @@ pub fn view<'a>(
          renderer: &Renderer,
          shell: &mut Shell<'_, Message>,
          viewport: &iced::Rectangle| {
+            const SWIPE_STEP_PX: f32 = 16.0;
+
+            // The native single-line text_input consumes wheel events even
+            // though it cannot scroll; intercept them first for message history.
+            if let event::Event::Mouse(mouse::Event::WheelScrolled { delta }) =
+                event
+                && !shell.is_event_captured()
+                && cursor.is_over(layout.bounds())
+            {
+                let step = match *delta {
+                    mouse::ScrollDelta::Lines { y, .. } => y,
+                    mouse::ScrollDelta::Pixels { y, .. } => y / 24.0,
+                };
+
+                if (step > 0.0 && *wheel_acc < 0.0)
+                    || (step < 0.0 && *wheel_acc > 0.0)
+                {
+                    *wheel_acc = 0.0;
+                }
+                *wheel_acc += step;
+
+                if *wheel_acc >= 1.0 {
+                    *wheel_acc = 0.0;
+                    shell.capture_event();
+                    shell.publish(Message::Up(false));
+                } else if *wheel_acc <= -1.0 {
+                    *wheel_acc = 0.0;
+                    shell.capture_event();
+                    shell.publish(Message::Down(false));
+                }
+            }
+
             inner
                 .as_widget_mut()
                 .update(tree, event, layout, cursor, renderer, shell, viewport);
-
-            const SWIPE_STEP_PX: f32 = 16.0;
 
             match event {
                 event::Event::Mouse(mouse::Event::ButtonPressed {
@@ -1344,9 +1410,11 @@ pub fn view<'a>(
                         let dy = position.y - start_y;
                         if dy <= -SWIPE_STEP_PX {
                             *drag_start_y = Some(position.y);
+                            shell.capture_event();
                             shell.publish(Message::Up(false));
                         } else if dy >= SWIPE_STEP_PX {
                             *drag_start_y = Some(position.y);
+                            shell.capture_event();
                             shell.publish(Message::Down(false));
                         }
                     }
@@ -1355,31 +1423,6 @@ pub fn view<'a>(
                     mouse::Button::Left,
                 )) => {
                     *drag_start_y = None;
-                }
-                event::Event::Mouse(mouse::Event::WheelScrolled { delta }) => {
-                    if !shell.is_event_captured()
-                        && cursor.is_over(layout.bounds())
-                    {
-                        let step = match *delta {
-                            mouse::ScrollDelta::Lines { y, .. } => y,
-                            mouse::ScrollDelta::Pixels { y, .. } => y / 24.0,
-                        };
-
-                        if (step > 0.0 && *wheel_acc < 0.0)
-                            || (step < 0.0 && *wheel_acc > 0.0)
-                        {
-                            *wheel_acc = 0.0;
-                        }
-                        *wheel_acc += step;
-
-                        if *wheel_acc >= 1.0 {
-                            *wheel_acc = 0.0;
-                            shell.publish(Message::Up(false));
-                        } else if *wheel_acc <= -1.0 {
-                            *wheel_acc = 0.0;
-                            shell.publish(Message::Down(false));
-                        }
-                    }
                 }
                 _ => {}
             }
@@ -2264,6 +2307,8 @@ pub struct State {
     input_id: widget::Id,
     recents_scroll_id: widget::Id,
     input_content: text_editor::Content,
+    input_text: String,
+    wake_manual_char: Option<(char, Instant)>,
     parsed: Vec<Result<input::Parsed, input::Error>>,
     notice: Option<Notice>,
     completion: Completion,
@@ -2306,6 +2351,8 @@ impl Default for State {
             input_id: widget::Id::unique(),
             recents_scroll_id: widget::Id::unique(),
             input_content: text_editor::Content::new(),
+            input_text: String::new(),
+            wake_manual_char: None,
             parsed: Vec::new(),
             notice: None,
             completion: Completion::default(),
@@ -2382,9 +2429,11 @@ impl State {
         input_content.perform(text_editor::Action::Move(
             text_editor::Motion::DocumentEnd,
         ));
+        let input_text = input_content.text();
 
         let mut state = Self {
             input_content,
+            input_text,
             draft_reply: cache.draft_reply.cloned(),
             ..Self::default()
         };
@@ -2414,9 +2463,104 @@ impl State {
         storage: &mut storage::Manager,
         config: &Config,
     ) -> (Task<Message>, Option<Event>) {
+        let result = self.update_inner(
+            message,
+            in_focus_mode,
+            buffer,
+            clients,
+            buffers_context,
+            focused_window,
+            models,
+            storage,
+            config,
+        );
+        self.input_text = self.input_content.text();
+        result
+    }
+
+    fn update_inner(
+        &mut self,
+        message: Message,
+        in_focus_mode: bool,
+        buffer: &buffer::Upstream,
+        clients: &mut client::Map,
+        buffers_context: &dyn BuffersContext,
+        focused_window: &Option<iced::window::Id>,
+        models: &model::Manager,
+        storage: &mut storage::Manager,
+        config: &Config,
+    ) -> (Task<Message>, Option<Event>) {
         let current_target = buffer.target();
 
         match message {
+            Message::InputChanged(value) => {
+                if let Some((c, at)) = self.wake_manual_char.take() {
+                    // If the same key event that woke the inbox is also
+                    // delivered to the freshly focused text_input, ignore the
+                    // duplicate insertion instead of doubling the character.
+                    let duplicate = at.elapsed() < Duration::from_millis(30)
+                        && (value.strip_suffix(c)
+                            == Some(self.input_text.as_str())
+                            || value.strip_prefix(c)
+                                == Some(self.input_text.as_str()));
+                    if duplicate {
+                        return (Task::none(), None);
+                    }
+                }
+                self.input_content = text_editor::Content::with_text(&value);
+                self.input_content.perform(text_editor::Action::Move(
+                    text_editor::Motion::DocumentEnd,
+                ));
+                self.notice = None;
+                self.selected_history = None;
+                self.parse_lines_and_maybe_send_typing_status(
+                    buffer, clients, config,
+                );
+                self.process_completion_and_notice(
+                    buffer, clients, storage, config,
+                );
+                self.maybe_send_typing_status(buffer, clients);
+                if self.chat_search_active {
+                    return (
+                        Task::none(),
+                        Some(Event::ChatSearchChanged(Some(value))),
+                    );
+                }
+                storage.record_draft(RawInput {
+                    buffer: buffer.clone(),
+                    text: self.input_content.text(),
+                    reply: self.draft_reply.clone(),
+                });
+                (Task::none(), None)
+            }
+            Message::SubmitInput => {
+                let message = if self.send_en_mode {
+                    Message::SendTranslatedEnglish
+                } else {
+                    Message::Send
+                };
+                return self.update(
+                    message,
+                    in_focus_mode,
+                    buffer,
+                    clients,
+                    buffers_context,
+                    focused_window,
+                    models,
+                    storage,
+                    config,
+                );
+            }
+            Message::SelectAllInput => {
+                let id = self.input_id.clone();
+                return (
+                    Task::batch([
+                        operation::focus(id.clone()),
+                        operation::select_all(id),
+                    ]),
+                    None,
+                );
+            }
             Message::ToggleSidebar => {
                 (Task::none(), Some(Event::ToggleSidebar))
             }
@@ -2467,14 +2611,32 @@ impl State {
                 (self.focus(), None)
             }
             Message::WakeChecked(already_focused, ch) => {
-                if already_focused {
+                if let Some(c) = ch {
+                    // `Event::Char` is only emitted for key presses not
+                    // captured by the focused widget, so insert the character
+                    // even if another wake just applied focus before this
+                    // message was handled.
+                    self.input_content.perform(
+                        text_editor::Action::Move(
+                            text_editor::Motion::DocumentEnd,
+                        ),
+                    );
+                    self.input_content.perform(
+                        text_editor::Action::Edit(
+                            text_editor::Edit::Insert(c),
+                        ),
+                    );
+                    self.input_content.perform(
+                        text_editor::Action::Move(
+                            text_editor::Motion::DocumentEnd,
+                        ),
+                    );
+                    self.input_text = self.input_content.text();
+                    self.wake_manual_char = Some((c, Instant::now()));
+                    (self.focus(), None)
+                } else if already_focused {
                     (Task::none(), None)
                 } else {
-                    if let Some(c) = ch {
-                        self.input_content.perform(text_editor::Action::Edit(
-                            text_editor::Edit::Insert(c),
-                        ));
-                    }
                     (self.focus(), None)
                 }
             }
@@ -3226,7 +3388,7 @@ impl State {
                         config,
                     );
 
-                    let result =
+                    let (task, event) =
                         self.on_completion(buffer, storage, actions, true);
 
                     // If there is only one tab candidate process the completion immediately.
@@ -3239,9 +3401,9 @@ impl State {
                             buffer, clients, storage, config,
                         );
                     }
-                    result
+                    (Task::batch([task, self.focus()]), event)
                 } else {
-                    (Task::none(), None)
+                    (self.focus(), None)
                 }
             }
             Message::SelectCompletion(index) => {
@@ -3259,12 +3421,12 @@ impl State {
                         config,
                     );
 
-                    let result =
+                    let (task, event) =
                         self.on_completion(buffer, storage, actions, true);
                     self.process_completion_and_notice(
                         buffer, clients, storage, config,
                     );
-                    result
+                    (Task::batch([task, self.focus()]), event)
                 } else {
                     (Task::none(), None)
                 }
@@ -3462,7 +3624,10 @@ impl State {
                 let task =
                     read_clipboard(can_paste_files, max_lines, current, limit);
 
-                Self::close_context_menu(vec![task])
+                let (close_task, event) =
+                    Self::close_context_menu(vec![task]);
+
+                (Task::batch([self.focus(), close_task]), event)
             }
             Message::MiddlePaste => {
                 let max_lines = config.buffer.text_input.max_lines;
@@ -4851,6 +5016,10 @@ impl State {
         for action in actions.into_iter() {
             self.input_content.perform(action);
         }
+        self.input_content.perform(text_editor::Action::Move(
+            text_editor::Motion::DocumentEnd,
+        ));
+        self.input_text = self.input_content.text();
 
         if record_draft {
             storage.record_draft(RawInput {
@@ -4899,7 +5068,11 @@ impl State {
         if self.editing_nick {
             operation::focus(self.nick_input_id.clone())
         } else {
-            operation::focus(self.input_id.clone())
+            let id = self.input_id.clone();
+            Task::batch([
+                operation::focus(id.clone()),
+                operation::move_cursor_to_end(id),
+            ])
         }
     }
 
@@ -5039,6 +5212,7 @@ impl State {
         self.input_content.perform(text_editor::Action::Edit(
             text_editor::Edit::Paste(std::sync::Arc::new(to_insert)),
         ));
+        self.input_text = self.input_content.text();
     }
 
     pub fn insert_user(
@@ -5063,6 +5237,7 @@ impl State {
 
         self.input_content = text_editor::Content::with_text(&replaced);
         self.input_content.move_to(cursor);
+        self.input_text = self.input_content.text();
 
         storage.record_draft(RawInput {
             buffer,
@@ -5110,6 +5285,7 @@ impl State {
             }
 
             self.draft_reply = None;
+            self.input_text = self.input_content.text();
 
             storage.record_draft(RawInput {
                 buffer: buffer.clone(),
@@ -5669,46 +5845,6 @@ fn save_recent_emojis(emojis: &[String]) {
     let _ = std::fs::write(path, content);
 }
 
-pub fn resolve_argos_bin() -> Option<std::path::PathBuf> {
-    let venv_bin = if cfg!(target_os = "windows") {
-        data::environment::data_dir()
-            .join("argos-venv")
-            .join("Scripts")
-            .join("argos-translate.exe")
-    } else {
-        data::environment::data_dir()
-            .join("argos-venv")
-            .join("bin")
-            .join("argos-translate")
-    };
-    if venv_bin.exists() {
-        return Some(venv_bin);
-    }
-
-    if let Ok(home) = std::env::var("HOME") {
-        let local_bin = std::path::PathBuf::from(format!(
-            "{home}/.local/bin/argos-translate"
-        ));
-        if local_bin.exists() {
-            return Some(local_bin);
-        }
-    }
-
-    let global_name = if cfg!(target_os = "windows") {
-        "argos-translate.exe"
-    } else {
-        "argos-translate"
-    };
-    let in_path = std::process::Command::new(global_name)
-        .arg("--help")
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok();
-
-    in_path.then(|| std::path::PathBuf::from(global_name))
-}
-
 static SENT_ORIGINALS: OnceLock<Mutex<std::collections::HashMap<String, String>>> =
     OnceLock::new();
 
@@ -5821,84 +5957,57 @@ pub async fn translate_local(
     to: &str,
 ) -> Option<String> {
     use crate::screen::dashboard::{
-        TranslateEngine, load_ai_translate_entries, load_translate_engine,
-        mark_ai_entry_failed,
+        load_ai_translate_entries, mark_ai_entry_failed,
     };
 
-    if load_translate_engine() == TranslateEngine::Ia {
-        let entries = load_ai_translate_entries();
-        for (index, entry) in entries.iter().enumerate() {
-            let api_key = entry.api_key.trim();
-            let model = entry.model.trim();
-            let url = entry.url.trim();
-            if api_key.is_empty() || model.is_empty() || url.is_empty() {
-                continue;
-            }
-            let endpoint = normalize_ai_url(url);
-            if let Some(translated) = translate_with_ai_provider(
-                &endpoint,
-                api_key,
-                model,
-                text,
-                from,
-                to,
-            )
-            .await
-            {
-                mark_ai_entry_failed(index, false);
-                return Some(translated);
-            }
-            mark_ai_entry_failed(index, true);
+    let entries = load_ai_translate_entries();
+    for (index, entry) in entries.iter().enumerate() {
+        let api_key = entry.api_key.trim();
+        let model = entry.model.trim();
+        let url = entry.url.trim();
+        if api_key.is_empty() || model.is_empty() || url.is_empty() {
+            continue;
         }
-    }
-
-    let bin = resolve_argos_bin()?;
-
-    let output = tokio::process::Command::new(&bin)
-        .args(["--from", from, "--to", to, text])
-        .output()
+        let endpoint = normalize_ai_url(url);
+        if let Some(translated) = translate_with_ai_provider(
+            &endpoint,
+            api_key,
+            model,
+            text,
+            from,
+            to,
+        )
         .await
-        .ok()?;
-
-    if output.status.success() {
-        let result = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        (!result.is_empty()).then_some(result)
-    } else {
-        None
+        {
+            mark_ai_entry_failed(index, false);
+            return Some(translated);
+        }
+        mark_ai_entry_failed(index, true);
     }
+
+    None
 }
 
 fn read_middle_clipboard(max_lines: usize, current: TextInfo) -> Task<Message> {
-    clipboard::read(clipboard::Kind::Image).then(move |image_result| {
-        if let Ok(content) = image_result
-            && let clipboard::Content::Image(clipboard_image) =
-                Arc::unwrap_or_clone(content)
-            && let Some(rgba_image) =
-                image::ImageBuffer::<image::Rgba<u8>, Vec<u8>>::from_raw(
-                    clipboard_image.size.width,
-                    clipboard_image.size.height,
-                    clipboard_image.rgba.to_vec(),
+    Task::batch(vec![
+        clipboard::read(clipboard::Kind::Image).map(handle_clipboard_content),
+        clipboard::read(clipboard::Kind::Files).map(handle_clipboard_content),
+    ])
+    .collect()
+    .then(move |maybe_tasks| {
+        let upload_tasks: Vec<_> =
+            maybe_tasks.into_iter().flatten().collect();
+
+        if upload_tasks.is_empty() {
+            clipboard::read(clipboard::Kind::Text).then(move |text_result| {
+                handle_text_clipboard_content(
+                    text_result, max_lines, current, None,
                 )
-        {
-            let path = std::env::temp_dir()
-                .join(format!("halloy-paste-{}.png", uuid::Uuid::now_v7()));
-
-            if rgba_image.save(&path).is_ok() {
-                return Task::perform(
-                    async move {
-                        let res = upload_path_smart(&path).await;
-                        let _ = std::fs::remove_file(&path);
-                        res
-                    },
-                    Message::SmartUploaded,
-                );
-            }
-        }
-
-        clipboard::read(clipboard::Kind::Text).then(move |text_result| {
-            handle_text_clipboard_content(text_result, max_lines, current, None)
                 .unwrap_or(Task::none())
-        })
+            })
+        } else {
+            Task::batch(upload_tasks)
+        }
     })
 }
 

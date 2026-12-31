@@ -16,6 +16,50 @@ pub fn events() -> Subscription<(window::Id, Event)> {
     event::listen_with(filtered_events)
 }
 
+fn is_modifier_only(key: &keyboard::Key) -> bool {
+    matches!(
+        key,
+        keyboard::Key::Named(
+            keyboard::key::Named::Alt
+                | keyboard::key::Named::AltGraph
+                | keyboard::key::Named::CapsLock
+                | keyboard::key::Named::Control
+                | keyboard::key::Named::Fn
+                | keyboard::key::Named::FnLock
+                | keyboard::key::Named::NumLock
+                | keyboard::key::Named::ScrollLock
+                | keyboard::key::Named::Shift
+                | keyboard::key::Named::Symbol
+                | keyboard::key::Named::SymbolLock
+                | keyboard::key::Named::Meta
+                | keyboard::key::Named::Hyper
+                | keyboard::key::Named::Super
+        )
+    )
+}
+
+fn printable_char(
+    key: &keyboard::Key,
+    modified_key: &keyboard::Key,
+    text: Option<&str>,
+) -> Option<char> {
+    let single = |value: &str| {
+        let mut chars = value.chars();
+        let ch = chars.next()?;
+        (chars.next().is_none() && !ch.is_control()).then_some(ch)
+    };
+
+    text.and_then(single)
+        .or_else(|| match modified_key {
+            keyboard::Key::Character(c) => single(c),
+            _ => None,
+        })
+        .or_else(|| match key {
+            keyboard::Key::Character(c) => single(c),
+            _ => None,
+        })
+}
+
 fn filtered_events(
     event: iced::Event,
     status: iced::event::Status,
@@ -49,25 +93,33 @@ fn filtered_events(
             ..
         }) => Some(Event::ResetFocus),
         iced::Event::Keyboard(keyboard::Event::KeyPressed {
-            key: keyboard::Key::Character(c),
-            modifiers,
-            ..
-        }) if !modifiers.command()
-            && !modifiers.alt()
-            && c.chars().count() == 1 =>
-        {
-            c.chars().next().map(Event::Char)
-        }
-
-        iced::Event::Keyboard(keyboard::Event::KeyPressed {
             key,
+            modified_key,
             modifiers,
+            text,
             repeat,
             ..
-        }) => Some(Event::Key(
-            KeyBind::from((key.clone(), *modifiers)),
-            *repeat,
-        )),
+        }) => {
+            if ignored(status)
+                && !modifiers.command()
+                && !modifiers.control()
+                && !modifiers.alt()
+                && !modifiers.logo()
+                && let Some(ch) =
+                    printable_char(key, modified_key, text.as_deref())
+            {
+                return Some((window, Event::Char(ch)));
+            }
+
+            if is_modifier_only(key) {
+                None
+            } else {
+                Some(Event::Key(
+                    KeyBind::from((key.clone(), *modifiers)),
+                    *repeat,
+                ))
+            }
+        }
 
         _ => None,
     };

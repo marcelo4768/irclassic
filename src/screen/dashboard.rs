@@ -839,6 +839,41 @@ impl ButtonsSide {
     }
 }
 
+pub fn buttons_dock_in_sidebar(config: &Config) -> bool {
+    !terminal_skin_enabled()
+        && !matches!(load_graphical_buttons_mode(), ZoneMode::Off)
+        && matches!(
+            (config.sidebar.position, load_buttons_side()),
+            (data::config::sidebar::Position::Left, ButtonsSide::Left)
+                | (
+                    data::config::sidebar::Position::Right,
+                    ButtonsSide::Right
+                )
+        )
+}
+
+fn window_control_action_to_message(
+    action: crate::buffer::right_panel::Action,
+) -> Message {
+    use crate::buffer::right_panel::Action;
+    match action {
+        Action::DragWindow => Message::RightSubviewDragWindow,
+        Action::MinimizeWindow => Message::RightSubviewMinimizeWindow,
+        Action::MaximizeWindow => Message::RightSubviewMaximizeWindow,
+        Action::ToggleFullscreenWindow => {
+            Message::RightSubviewToggleFullscreenWindow
+        }
+        Action::CloseWindow => Message::RightSubviewCloseWindow,
+        Action::WindowControlsHovered(_) => Message::Noop,
+        Action::MinimizeHoldStart => Message::WindowHoldStart,
+        Action::MinimizeHoldCancel => Message::WindowHoldCancel,
+        Action::MinimizeHoldTick(generation) => {
+            Message::WindowHoldTick(generation)
+        }
+        _ => Message::Noop,
+    }
+}
+
 pub fn load_buttons_side() -> ButtonsSide {
     let path = environment::data_dir().join("buttons_side.txt");
     match std::fs::read_to_string(path)
@@ -1098,6 +1133,8 @@ pub fn build_terminal_theme(base: &Theme) -> Theme {
 /// untouched when the skin is off so restoring is just a flag flip.
 static RIGHT_SUBVIEW_OPEN: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
+static WINDOW_HOLD_GEN: std::sync::atomic::AtomicU64 =
+    std::sync::atomic::AtomicU64::new(0);
 pub fn is_right_subview_open() -> bool {
     RIGHT_SUBVIEW_OPEN.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -1398,56 +1435,6 @@ pub fn save_translate_behavior(behavior: TranslateBehavior) {
     );
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TranslateEngine {
-    Ia,
-    Argo,
-}
-
-impl TranslateEngine {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Ia => "IA",
-            Self::Argo => "Argo",
-        }
-    }
-
-    pub fn next(self) -> Self {
-        match self {
-            Self::Ia => Self::Argo,
-            Self::Argo => Self::Ia,
-        }
-    }
-}
-
-pub fn load_translate_engine() -> TranslateEngine {
-    let path = mode_data_file("translate_engine.txt");
-    match std::fs::read_to_string(path)
-        .ok()
-        .map(|s| s.trim().to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("argo") | Some("argos") | Some("argotranslate") => {
-            TranslateEngine::Argo
-        }
-        _ => TranslateEngine::Ia,
-    }
-}
-
-pub fn save_translate_engine(engine: TranslateEngine) {
-    let path = mode_data_file("translate_engine.txt");
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    let _ = std::fs::write(
-        path,
-        match engine {
-            TranslateEngine::Ia => "ia",
-            TranslateEngine::Argo => "argo",
-        },
-    );
-}
-
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize, Default)]
 pub struct AiTranslateEntry {
     pub api_key: String,
@@ -1571,212 +1558,6 @@ fn save_highlight_toast_enabled(enabled: bool) {
         let _ = std::fs::create_dir_all(parent);
     }
     let _ = std::fs::write(path, if enabled { "1" } else { "0" });
-}
-
-fn is_argos_translate_installed() -> bool {
-    crate::buffer::input_view::resolve_argos_bin().is_some()
-}
-
-async fn install_argos_translate_background() -> Result<(), String> {
-    let venv_dir = environment::data_dir().join("argos-venv");
-    if let Some(parent) = venv_dir.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-
-    let venv_py = if cfg!(target_os = "windows") {
-        venv_dir.join("Scripts").join("python.exe")
-    } else {
-        venv_dir.join("bin").join("python3")
-    };
-
-    if !venv_py.exists() {
-        let python_candidates: &[&str] = if cfg!(target_os = "windows") {
-            &["python", "py"]
-        } else {
-            &["python3", "python"]
-        };
-
-        let mut system_py = None;
-        for cand in python_candidates {
-            let ok = tokio::process::Command::new(cand)
-                .arg("--version")
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status()
-                .await
-                .is_ok_and(|s| s.success());
-            if ok {
-                system_py = Some(*cand);
-                break;
-            }
-        }
-
-        let created_with_system = if let Some(py) = system_py {
-            tokio::process::Command::new(py)
-                .args(["-m", "venv"])
-                .arg(&venv_dir)
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .status()
-                .await
-                .is_ok_and(|s| s.success())
-                && venv_py.exists()
-        } else {
-            false
-        };
-
-        if !created_with_system {
-            let _ = tokio::fs::remove_dir_all(&venv_dir).await;
-            let client = reqwest::Client::new();
-
-            if cfg!(target_os = "windows") {
-                let scripts_dir = venv_dir.join("Scripts");
-                tokio::fs::create_dir_all(&scripts_dir)
-                    .await
-                    .map_err(|e| e.to_string())?;
-
-                let zip_url = "https://python.org";
-                let bytes = client
-                    .get(zip_url)
-                    .send()
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .bytes()
-                    .await
-                    .map_err(|e| e.to_string())?;
-
-                let zip_path = venv_dir.join("py_embed.zip");
-                tokio::fs::write(&zip_path, &bytes)
-                    .await
-                    .map_err(|e| e.to_string())?;
-
-                let unzip_ok = tokio::process::Command::new("powershell")
-                    .args([
-                        "-NoProfile",
-                        "-Command",
-                        &format!(
-                            "Expand-Archive -Path '{}' -DestinationPath '{}' -Force",
-                            zip_path.display(),
-                            scripts_dir.display()
-                        ),
-                    ])
-                    .status()
-                    .await
-                    .is_ok_and(|s| s.success());
-                let _ = tokio::fs::remove_file(&zip_path).await;
-                if !unzip_ok {
-                    return Err(
-                        "Error extrayendo Python en Windows".to_string()
-                    );
-                }
-
-                let pth_path = scripts_dir.join("python311._pth");
-                if let Ok(pth) = tokio::fs::read_to_string(&pth_path).await {
-                    let enabled = pth.replace("#import site", "import site");
-                    let _ = tokio::fs::write(&pth_path, enabled).await;
-                }
-
-                let get_pip_bytes = client
-                    .get("https://pypa.io")
-                    .send()
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .bytes()
-                    .await
-                    .map_err(|e| e.to_string())?;
-                let get_pip_path = venv_dir.join("get-pip.py");
-                tokio::fs::write(&get_pip_path, &get_pip_bytes)
-                    .await
-                    .map_err(|e| e.to_string())?;
-
-                let pip_ok = tokio::process::Command::new(&venv_py)
-                    .arg(&get_pip_path)
-                    .arg("--quiet")
-                    .status()
-                    .await
-                    .is_ok_and(|s| s.success());
-                let _ = tokio::fs::remove_file(&get_pip_path).await;
-                if !pip_ok {
-                    return Err("Error configurando pip en Windows".to_string());
-                }
-            } else {
-                let arch = if cfg!(target_arch = "aarch64") {
-                    "aarch64-unknown-linux-gnu"
-                } else {
-                    "x86_64-unknown-linux-gnu"
-                };
-                let tar_url = format!(
-                    "https://github.com{arch}-install_only_stripped.tar.gz"
-                );
-                let bytes = client
-                    .get(&tar_url)
-                    .send()
-                    .await
-                    .map_err(|e| e.to_string())?
-                    .bytes()
-                    .await
-                    .map_err(|e| e.to_string())?;
-
-                let tmp_extract = environment::data_dir().join("argos-py-tmp");
-                let _ = tokio::fs::remove_dir_all(&tmp_extract).await;
-                tokio::fs::create_dir_all(&tmp_extract)
-                    .await
-                    .map_err(|e| e.to_string())?;
-
-                let tar_path = tmp_extract.join("python.tar.gz");
-                tokio::fs::write(&tar_path, &bytes)
-                    .await
-                    .map_err(|e| e.to_string())?;
-
-                let tar_ok = tokio::process::Command::new("tar")
-                    .args(["-xzf"])
-                    .arg(&tar_path)
-                    .arg("-C")
-                    .arg(&tmp_extract)
-                    .status()
-                    .await
-                    .is_ok_and(|s| s.success());
-
-                if !tar_ok {
-                    let _ = tokio::fs::remove_dir_all(&tmp_extract).await;
-                    return Err("Error extrayendo Python en Linux".to_string());
-                }
-
-                let extracted_python = tmp_extract.join("python");
-                tokio::fs::rename(&extracted_python, &venv_dir)
-                    .await
-                    .map_err(|e| e.to_string())?;
-                let _ = tokio::fs::remove_dir_all(&tmp_extract).await;
-            }
-        }
-    }
-
-    let install_script = r#"
-import subprocess, sys
-subprocess.check_call([sys.executable, "-m", "pip", "install", "--quiet", "--upgrade", "pip", "argostranslate"])
-import argostranslate.package
-argostranslate.package.update_package_index()
-available = argostranslate.package.get_available_packages()
-for from_c, to_c in [("en", "es"), ("es", "en")]:
-    pkg = next((p for p in available if p.from_code == from_c and p.to_code == to_c), None)
-    if pkg is not None:
-        argostranslate.package.install_from_path(pkg.download())
-"#;
-
-    let output = tokio::process::Command::new(&venv_py)
-        .args(["-c", install_script])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .output()
-        .await
-        .map_err(|e| e.to_string())?;
-
-    if !output.status.success() {
-        let err = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("Error instalando Argos: {}", err.trim()));
-    }
-
-    Ok(())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2225,7 +2006,6 @@ pub struct Dashboard {
     pub change_nick_mode: bool,
     pub change_nick_input: String,
     pub translate_enabled: bool,
-    pub translate_installing: bool,
     pub reactions_enabled: bool,
     pub allow_messages_mode: AllowMessagesMode,
     pub allow_messages_menu_open: bool,
@@ -2285,6 +2065,10 @@ pub enum Message {
     RightSubviewMaximizeWindow,
     RightSubviewToggleFullscreenWindow,
     RightSubviewCloseWindow,
+    WindowHoldStart,
+    WindowHoldCancel,
+    WindowHoldTick(u64),
+    Noop,
     WallpaperCycle,
     WallpaperOpenAction,
     WallpaperSelectImage,
@@ -2356,8 +2140,6 @@ pub enum Message {
     SubmitChangeNick,
     ToggleTranslateFeature,
     ToggleTranslateBehavior,
-    ToggleTranslateEngine,
-    ArgosInstallFinished(Result<(), String>),
     ToggleReactionsFeature,
     ToggleAllowMessagesMenu,
     SetAllowMessagesMode(AllowMessagesMode),
@@ -2551,7 +2333,6 @@ impl Dashboard {
             change_nick_mode: false,
             change_nick_input: String::new(),
             translate_enabled: load_feature_flags().0,
-            translate_installing: false,
             reactions_enabled: load_feature_flags().1,
             allow_messages_mode: load_allow_messages_mode(),
             allow_messages_menu_open: false,
@@ -3171,6 +2952,55 @@ impl Dashboard {
                     }
                     sidebar::Event::Leave(buffer) => {
                         self.leave_buffer(clients, storage, config, buffer)
+                    }
+                    sidebar::Event::JoinChannel(server, channel) => (
+                        self.open_target(
+                            server,
+                            Target::Channel(channel),
+                            clients,
+                            storage,
+                            BufferAction::ReplacePane,
+                            config,
+                            true,
+                        ),
+                        None,
+                    ),
+                    sidebar::Event::RequestChannelList(server) => {
+                        if let Some(pane) = self
+                            .panes
+                            .get_focused()
+                            .map(|(_, _, pane)| pane)
+                        {
+                            Self::send_list_command_if_needed(
+                                &server, pane, clients,
+                            );
+                        }
+                        (Task::none(), None)
+                    }
+                    sidebar::Event::PartChannel(server, channel) => {
+                        let upstream = buffer::Upstream::Channel(
+                            server,
+                            channel.clone(),
+                        );
+                        let command = command::Irc::Part(
+                            channel.to_string(),
+                            config
+                                .buffer
+                                .commands
+                                .part
+                                .default_reason
+                                .clone(),
+                        );
+                        let input =
+                            data::Input::from_command(upstream, command);
+                        if let Some(encoded) = input.encoded() {
+                            clients.send_from_buffer(
+                                &input.buffer,
+                                encoded,
+                                TokenPriority::High,
+                            );
+                        }
+                        (Task::none(), None)
                     }
                     sidebar::Event::ToggleCommandBar => (
                         self.toggle_command_bar(
@@ -4904,6 +4734,9 @@ impl Dashboard {
                 self.buttons_auto_hide =
                     matches!(self.graphical_buttons_mode, ZoneMode::Auto);
                 save_buttons_auto_hide(self.buttons_auto_hide);
+                crate::buffer::right_panel::set_window_controls_hovered(
+                    false,
+                );
                 return (Task::none(), None);
             }
             Message::CycleGraphicalInboxMode => {
@@ -5612,21 +5445,6 @@ impl Dashboard {
                 let next_mode = load_translate_mode().next();
                 self.translate_enabled = next_mode == TranslateMode::On;
                 save_translate_and_reactions(next_mode, self.reactions_enabled);
-
-                if next_mode == TranslateMode::On
-                    && load_translate_engine() == TranslateEngine::Argo
-                    && !is_argos_translate_installed()
-                    && !self.translate_installing
-                {
-                    self.translate_installing = true;
-                    return (
-                        Task::perform(
-                            install_argos_translate_background(),
-                            Message::ArgosInstallFinished,
-                        ),
-                        None,
-                    );
-                }
                 return (Task::none(), None);
             }
             Message::ToggleTranslateBehavior => {
@@ -5634,97 +5452,6 @@ impl Dashboard {
                 save_translate_behavior(next);
                 self.translate_enabled =
                     load_translate_mode() == TranslateMode::On;
-                return (Task::none(), None);
-            }
-            Message::ToggleTranslateEngine => {
-                let next = load_translate_engine().next();
-                save_translate_engine(next);
-                if next == TranslateEngine::Argo
-                    && !is_argos_translate_installed()
-                    && !self.translate_installing
-                {
-                    self.translate_installing = true;
-                    return (
-                        Task::perform(
-                            install_argos_translate_background(),
-                            Message::ArgosInstallFinished,
-                        ),
-                        None,
-                    );
-                }
-                return (Task::none(), None);
-            }
-            Message::ArgosInstallFinished(result) => {
-                self.translate_installing = false;
-                let notice_text = match result {
-                    Ok(()) => {
-                        self.translate_enabled =
-                            load_translate_mode() == TranslateMode::On;
-                        "Traduccion disponible".to_string()
-                    }
-                    Err(err) => {
-                        log::error!("Fallo instalación de traductor: {err}");
-                        format!("No se pudo instalar traductor: {err}")
-                    }
-                };
-
-                let target_upstream = self
-                    .panes
-                    .get_focused()
-                    .and_then(|(_, _, p)| p.buffer.upstream().cloned())
-                    .or_else(|| self.last_channel.clone());
-
-                if let Some(upstream) = target_upstream {
-                    let server = upstream.as_server().clone();
-                    let msg_target = match &upstream {
-                        buffer::Upstream::Channel(_, ch) => {
-                            message::Target::Channel {
-                                channel: ch.clone(),
-                            }
-                        }
-                        buffer::Upstream::Query(_, q) => {
-                            message::Target::Query { query: q.clone() }
-                        }
-                        buffer::Upstream::Server(_) => message::Target::Server,
-                    };
-
-                    let action_msg = message::Message {
-                        history_id: history::Id::default(),
-                        time: message::Time::client(Timestamp::now()),
-                        direction: message::Direction::Received {
-                            is_echo: false,
-                        },
-                        source: message::Source::Action(None),
-                        target: msg_target,
-                        content: message::plain(notice_text),
-                        id: None,
-                        hidden_urls: HashSet::default(),
-                        reactions: vec![],
-                        relayed_by: None,
-                        rerouted_from: None,
-                        redaction: None,
-                        reply_to: None,
-                    };
-
-                    let msg_with_ctx = message::MessageWithContext {
-                        inner: action_msg,
-                        highlight: None,
-                        historical: false,
-                        labeled_response_context: None,
-                        notification_allowed: false,
-                    };
-
-                    storage.write(
-                        vec![storage::Update::Message(
-                            Some(server),
-                            msg_with_ctx,
-                        )],
-                        clients,
-                        &self.panes,
-                        focused_window,
-                        config,
-                    );
-                }
                 return (Task::none(), None);
             }
             Message::ToggleReactionsFeature => {
@@ -5885,6 +5612,44 @@ impl Dashboard {
             }
             Message::FontPickerSearchChanged(q) => {
                 self.font_picker_search = q;
+                return (Task::none(), None);
+            }
+            Message::Noop => {
+                return (Task::none(), None);
+            }
+            Message::WindowHoldStart => {
+                let generation = WINDOW_HOLD_GEN
+                    .fetch_add(
+                        1,
+                        std::sync::atomic::Ordering::Relaxed,
+                    )
+                    + 1;
+                return (
+                    Task::perform(
+                        tokio::time::sleep(Duration::from_millis(450)),
+                        move |()| Message::WindowHoldTick(generation),
+                    ),
+                    None,
+                );
+            }
+            Message::WindowHoldCancel => {
+                WINDOW_HOLD_GEN
+                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                return (Task::none(), None);
+            }
+            Message::WindowHoldTick(generation) => {
+                if WINDOW_HOLD_GEN.load(std::sync::atomic::Ordering::Relaxed)
+                    == generation
+                {
+                    WINDOW_HOLD_GEN.fetch_add(
+                        1,
+                        std::sync::atomic::Ordering::Relaxed,
+                    );
+                    return (
+                        iced::window::drag(self.main_window()),
+                        None,
+                    );
+                }
                 return (Task::none(), None);
             }
             Message::RightSubviewDragWindow => {
@@ -6070,6 +5835,10 @@ impl Dashboard {
         let base: Element<Message> = if self.side_menu.hidden {
             pane_grid.into()
         } else {
+            let terminal = terminal_skin_enabled();
+            let buttons_in_sidebar = !terminal
+                && !self.side_menu.hidden
+                && buttons_dock_in_sidebar(config);
             let side_menu = self
                 .side_menu
                 .view(
@@ -6084,10 +5853,51 @@ impl Dashboard {
                     theme,
                     self.buffer_settings.show_muted,
                     self.typing_animation.as_ref(),
+                    buttons_in_sidebar,
                 )
                 .map(|e| e.map(Message::Sidebar));
 
-            let terminal = terminal_skin_enabled();
+            let side_menu: Option<Element<Message>> = side_menu.map(|side_menu| {
+                if buttons_in_sidebar {
+                    let header = crate::buffer::right_panel::window_controls_header(
+                        &self.side_menu,
+                    )
+                    .map(window_control_action_to_message);
+                    let sidebar_width = self
+                        .side_menu
+                        .effective_sidebar_width(config)
+                        + 8.0;
+                    let platform_padding =
+                        platform_specific::sidebar_padding(config) as f32;
+                    let header_layer = container(
+                        container(header)
+                            .width(Length::Fill)
+                            .height(Length::Shrink),
+                    )
+                    .width(Length::Fill)
+                    .height(Length::Fill)
+                    .padding(
+                        padding::top(
+                            crate::buffer::right_panel::window_controls_top_padding()
+                                + platform_padding,
+                        )
+                        .left(8)
+                        .right(8),
+                    )
+                    .align_y(iced::alignment::Vertical::Top);
+                    container(
+                        iced::widget::stack![side_menu, header_layer]
+                            .width(Length::Fill)
+                            .height(Length::Fill),
+                    )
+                    .width(Length::Fixed(sidebar_width))
+                    .height(Length::Fill)
+                    .into()
+                } else {
+                    side_menu
+                }
+            });
+
             let content = match config.sidebar.position {
                 data::config::sidebar::Position::Left
                 | data::config::sidebar::Position::Top => {
@@ -7359,7 +7169,6 @@ impl Dashboard {
                     PS::ToggleTranslateBehavior => {
                         Message::ToggleTranslateBehavior
                     }
-                    PS::ToggleTranslateEngine => Message::ToggleTranslateEngine,
                     PS::ToggleServerMessages => {
                         Message::ToggleServerMessagesEnabled
                     }
@@ -7935,9 +7744,18 @@ impl Dashboard {
                                 }
                                 _ => false,
                             };
-                        let copy_char = (inbox_was_hidden
-                            && !ch.is_whitespace())
-                        .then_some(ch);
+                        // If the inbox is already visible but unfocused (e.g.
+                        // after clicking outside, switching views, or right
+                        // after launch) the first keystroke must not be lost:
+                        // only avoid copying whitespace when the inbox is
+                        // auto-hidden so a stray space does not open it.
+                        let copy_char = if inbox_was_hidden
+                            && ch.is_whitespace()
+                        {
+                            None
+                        } else {
+                            Some(ch)
+                        };
                         return Task::done(Message::Pane(
                             window,
                             pane::Message::Buffer(
@@ -7958,34 +7776,85 @@ impl Dashboard {
                 };
 
                 {
+                    use crate::buffer::input_view;
                     use data::shortcut::KeyBind;
                     use iced::keyboard::{Key, Modifiers, key::Named};
 
-                    if key_bind
+                    let tab_reverse = key_bind
+                        == KeyBind::from((
+                            Key::Named(Named::Tab),
+                            Modifiers::SHIFT,
+                        ));
+                    let is_tab = key_bind
                         == KeyBind::from((
                             Key::Named(Named::Tab),
                             Modifiers::empty(),
                         ))
-                    {
+                        || tab_reverse;
+
+                    if is_tab {
                         if state.buffer.is_nicklist_search_focused() {
-                            if let Some(msg) =
-                                state.buffer.right_panel_search_tab_message()
+                            if !tab_reverse
+                                && let Some(msg) = state
+                                    .buffer
+                                    .right_panel_search_tab_message()
                             {
                                 return Task::done(Message::Pane(
                                     window,
                                     pane::Message::Buffer(pane, msg),
                                 ));
                             }
-                        } else if state
-                            .buffer
-                            .can_tab_to_nicklist_search(config)
-                            && let Some(msg) =
-                                state.buffer.focus_right_panel_search_message()
+                        } else if !tab_reverse
+                            && state.buffer.can_tab_to_nicklist_search(config)
+                            && let Some(msg) = state
+                                .buffer
+                                .focus_right_panel_search_message()
                         {
                             return Task::done(Message::Pane(
                                 window,
                                 pane::Message::Buffer(pane, msg),
                             ));
+                        } else {
+                            // Tab in the chat view (or Shift+Tab) runs inbox
+                            // autocompletion and focuses the inbox instead of
+                            // moving focus to another UI widget.
+                            let tab_msg = match &state.buffer {
+                                Buffer::Channel(_) => {
+                                    Some(buffer::Message::Channel(
+                                        buffer::channel::Message::InputView(
+                                            input_view::Message::Tab(
+                                                tab_reverse,
+                                            ),
+                                        ),
+                                    ))
+                                }
+                                Buffer::Query(_) => {
+                                    Some(buffer::Message::Query(
+                                        buffer::query::Message::InputView(
+                                            input_view::Message::Tab(
+                                                tab_reverse,
+                                            ),
+                                        ),
+                                    ))
+                                }
+                                Buffer::Server(_) => {
+                                    Some(buffer::Message::Server(
+                                        buffer::server::Message::InputView(
+                                            input_view::Message::Tab(
+                                                tab_reverse,
+                                            ),
+                                        ),
+                                    ))
+                                }
+                                _ => None,
+                            };
+
+                            if let Some(msg) = tab_msg {
+                                return Task::done(Message::Pane(
+                                    window,
+                                    pane::Message::Buffer(pane, msg),
+                                ));
+                            }
                         }
                     }
                 }
@@ -9528,6 +9397,10 @@ impl Dashboard {
         self.side_menu.is_fullscreen = is_fullscreen;
     }
 
+    pub(crate) fn set_maximized_state(&mut self, is_maximized: bool) {
+        self.side_menu.is_maximized = is_maximized;
+    }
+
     pub(crate) fn sync_fullscreen_state(&mut self) {
         self.side_menu.is_fullscreen = self.is_fullscreen;
     }
@@ -9810,7 +9683,6 @@ impl Dashboard {
             change_nick_mode: false,
             change_nick_input: String::new(),
             translate_enabled: load_feature_flags().0,
-            translate_installing: false,
             reactions_enabled: load_feature_flags().1,
             allow_messages_mode: load_allow_messages_mode(),
             allow_messages_menu_open: false,
@@ -11830,11 +11702,16 @@ impl Dashboard {
         )
         .on_press(RightSubviewMsg::DragWindow);
 
+        let max_icon = if is_fullscreen || self.side_menu.is_maximized {
+            "❐"
+        } else {
+            "□"
+        };
         let max_btn: Element<'a, RightSubviewMsg> = if is_fullscreen {
-            circle_btn("❐", RightSubviewMsg::MaximizeWindow)
+            circle_btn(max_icon, RightSubviewMsg::MaximizeWindow)
         } else {
             iced::widget::mouse_area(circle_btn(
-                "□",
+                max_icon,
                 RightSubviewMsg::MaximizeWindow,
             ))
             .on_right_press(RightSubviewMsg::ToggleFullscreenWindow)

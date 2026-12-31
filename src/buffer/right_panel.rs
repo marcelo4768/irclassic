@@ -1,4 +1,4 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use crate::buffer::context_menu;
 use crate::screen::dashboard::sidebar::Sidebar;
@@ -17,12 +17,25 @@ use iced::widget::{
 };
 use iced::{Alignment, Border, Color, Length, mouse, padding};
 
-pub const PANEL_WIDTH: f32 = 228.0;
-
 const WINDOW_CONTROL_SIZE: f32 = 38.0;
 const WINDOW_CONTROLS_TOP_PADDING: f32 = 8.0;
 
 static PANEL_RESIZE_RELEASE_EPOCH: AtomicU64 = AtomicU64::new(0);
+static WINDOW_CONTROLS_HOVERED: AtomicBool = AtomicBool::new(false);
+
+pub fn set_window_controls_hovered(hovered: bool) {
+    WINDOW_CONTROLS_HOVERED.store(hovered, Ordering::Relaxed);
+}
+
+pub fn window_controls_visible() -> bool {
+    match crate::screen::dashboard::load_graphical_buttons_mode() {
+        crate::screen::dashboard::ZoneMode::Off => false,
+        crate::screen::dashboard::ZoneMode::On => true,
+        crate::screen::dashboard::ZoneMode::Auto => {
+            WINDOW_CONTROLS_HOVERED.load(Ordering::Relaxed)
+        }
+    }
+}
 
 #[derive(Default)]
 struct PanelResizeState {
@@ -42,10 +55,6 @@ pub fn base_panel_width(config: &Config) -> f32 {
     let input_font_size =
         config.font.size.map_or(theme::TEXT_SIZE, f32::from);
     footer_button_height(input_font_size) * 3.0 + 8.0
-}
-
-fn right_panel_top_padding_below_header(config: &Config) -> f32 {
-    WINDOW_CONTROLS_TOP_PADDING * 2.0 + panel_search_box_height(config)
 }
 
 pub fn panel_resize_handle<'a, Message: Clone + 'a>(
@@ -237,7 +246,6 @@ pub enum PanelSetting {
     ToggleReactions,
     ToggleTranslate,
     ToggleTranslateBehavior,
-    ToggleTranslateEngine,
     ToggleServerMessages,
     ToggleDmToast,
     ToggleHighlightToast,
@@ -312,6 +320,7 @@ pub enum Action {
     MinimizeHoldStart,
     MinimizeHoldCancel,
     MinimizeHoldTick(u64),
+    WindowControlsHovered(bool),
     MaximizeWindow,
     ToggleFullscreenWindow,
     CloseWindow,
@@ -812,7 +821,7 @@ fn build_config_rows<'a>(
             container(
                 text(name)
                     .size(font_size)
-                    .wrapping(iced::widget::text::Wrapping::None)
+                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
                     .style(theme::text::primary)
                     .font(font::PRIMARY.clone())
             )
@@ -826,7 +835,7 @@ fn build_config_rows<'a>(
                 container(
                     text(v)
                         .size(status_font_size)
-                        .wrapping(iced::widget::text::Wrapping::None)
+                        .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
                         .style(move |_: &Theme| iced::widget::text::Style {
                             color: Some(yellow),
                         })
@@ -1038,10 +1047,6 @@ fn build_config_rows<'a>(
     let api_query_matches = query_lower.is_empty()
         || "translate".contains(query_lower)
         || "traducir".contains(query_lower)
-        || "mode".contains(query_lower)
-        || "modo".contains(query_lower)
-        || "engine".contains(query_lower)
-        || "motor".contains(query_lower)
         || "openrouter".contains(query_lower)
         || "groq".contains(query_lower)
         || "api".contains(query_lower)
@@ -1079,7 +1084,7 @@ fn build_config_rows<'a>(
                 container(
                     text(label)
                         .size(font_size)
-                        .wrapping(iced::widget::text::Wrapping::None)
+                        .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
                         .style(theme::text::primary)
                         .font(font::PRIMARY.clone()),
                 )
@@ -1088,7 +1093,7 @@ fn build_config_rows<'a>(
                 container(
                     text(value)
                         .size(status_font_size)
-                        .wrapping(iced::widget::text::Wrapping::None)
+                        .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
                         .style(move |_: &Theme| iced::widget::text::Style {
                             color: Some(yellow),
                         })
@@ -1101,6 +1106,25 @@ fn build_config_rows<'a>(
             .align_x(panel_align);
             mouse_area(
                 container(col).width(Length::Fill).align_x(panel_align),
+            )
+            .interaction(mouse::Interaction::Pointer)
+            .on_press(Action::PanelSetting(act))
+            .into()
+        };
+    let make_value_row =
+        |value: String, act: PanelSetting| -> Element<'a, Action> {
+            mouse_area(
+                container(
+                    text(value)
+                        .size(status_font_size)
+                        .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
+                        .style(move |_: &Theme| iced::widget::text::Style {
+                            color: Some(yellow),
+                        })
+                        .font(font::PRIMARY.clone()),
+                )
+                .width(Length::Shrink.max(max_text_w))
+                .clip(true),
             )
             .interaction(mouse::Interaction::Pointer)
             .on_press(Action::PanelSetting(act))
@@ -1353,88 +1377,77 @@ fn build_config_rows<'a>(
                     translate_value,
                     PanelSetting::ToggleTranslate,
                 ),
-                make_option_row(
-                    dash::tr("Mode", "Modo"),
+                make_value_row(
                     dash::load_translate_behavior().label().to_string(),
                     PanelSetting::ToggleTranslateBehavior,
-                ),
-                make_option_row(
-                    dash::tr("Engine", "Motor"),
-                    dash::load_translate_engine().label().to_string(),
-                    PanelSetting::ToggleTranslateEngine,
                 ),
             ]
             .spacing(8)
             .align_x(panel_align)
             .width(Length::Fill);
 
-            if dash::load_translate_engine() == dash::TranslateEngine::Ia {
-                for (index, entry) in
-                    state.ai_entries.iter().enumerate()
-                {
-                    let api_empty = entry.api_key.trim().is_empty();
-                    let model_empty = entry.model.trim().is_empty();
-                    let url_empty = entry.url.trim().is_empty();
-                    let any_filled =
-                        !api_empty || !model_empty || !url_empty;
-                    let incomplete =
-                        any_filled && (api_empty || model_empty || url_empty);
-                    let failed = entry.failed
-                        || dash::is_ai_entry_failed(index);
-                    let invalid = incomplete || failed;
+            for (index, entry) in state.ai_entries.iter().enumerate() {
+                let api_empty = entry.api_key.trim().is_empty();
+                let model_empty = entry.model.trim().is_empty();
+                let url_empty = entry.url.trim().is_empty();
+                let any_filled = !api_empty || !model_empty || !url_empty;
+                let incomplete =
+                    any_filled && (api_empty || model_empty || url_empty);
+                let failed =
+                    entry.failed || dash::is_ai_entry_failed(index);
+                let invalid = incomplete || failed;
 
-                    let api_row = row![
-                        make_ai_input(
-                            index,
-                            AiField::ApiKey,
-                            "API",
-                            &entry.api_key,
-                            state.ai_focused_input
-                                == Some((index, AiField::ApiKey)),
-                            invalid,
-                        ),
-                        make_plus_button(index),
-                    ]
-                    .spacing(6)
-                    .align_y(Alignment::Center)
-                    .width(Length::Fill);
-                    let model_row = row![
-                        make_ai_input(
-                            index,
-                            AiField::Model,
-                            "Model",
-                            &entry.model,
-                            state.ai_focused_input
-                                == Some((index, AiField::Model)),
-                            invalid,
-                        ),
-                        make_plus_button(index),
-                    ]
-                    .spacing(6)
-                    .align_y(Alignment::Center)
-                    .width(Length::Fill);
-                    let url_row = row![
-                        make_ai_input(
-                            index,
-                            AiField::Url,
-                            "URL",
-                            &entry.url,
-                            state.ai_focused_input
-                                == Some((index, AiField::Url)),
-                            invalid,
-                        ),
-                        make_plus_button(index),
-                    ]
-                    .spacing(6)
-                    .align_y(Alignment::Center)
-                    .width(Length::Fill);
-                    translate_col = translate_col.push(
-                        column![api_row, model_row, url_row]
-                            .spacing(6)
-                            .width(Length::Fill)
-                            .align_x(panel_align),
-                    );
-                }
+                let api_row = row![
+                    make_ai_input(
+                        index,
+                        AiField::ApiKey,
+                        "API",
+                        &entry.api_key,
+                        state.ai_focused_input
+                            == Some((index, AiField::ApiKey)),
+                        invalid,
+                    ),
+                    make_plus_button(index),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center)
+                .width(Length::Fill);
+                let model_row = row![
+                    make_ai_input(
+                        index,
+                        AiField::Model,
+                        "Model",
+                        &entry.model,
+                        state.ai_focused_input
+                            == Some((index, AiField::Model)),
+                        invalid,
+                    ),
+                    make_plus_button(index),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center)
+                .width(Length::Fill);
+                let url_row = row![
+                    make_ai_input(
+                        index,
+                        AiField::Url,
+                        "URL",
+                        &entry.url,
+                        state.ai_focused_input
+                            == Some((index, AiField::Url)),
+                        invalid,
+                    ),
+                    make_plus_button(index),
+                ]
+                .spacing(6)
+                .align_y(Alignment::Center)
+                .width(Length::Fill);
+                translate_col = translate_col.push(
+                    column![api_row, model_row, url_row]
+                        .spacing(6)
+                        .width(Length::Fill)
+                        .align_x(panel_align),
+                );
             }
 
             out.push(
@@ -1480,7 +1493,7 @@ fn build_config_rows<'a>(
             container(
                 text(notif_title)
                     .size(font_size)
-                    .wrapping(iced::widget::text::Wrapping::None)
+                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
                     .style(theme::text::primary)
                     .font(font::PRIMARY.clone()),
             )
@@ -1656,7 +1669,7 @@ fn build_config_rows<'a>(
             container(
                 text(sb_title)
                     .size(font_size)
-                    .wrapping(iced::widget::text::Wrapping::None)
+                    .wrapping(iced::widget::text::Wrapping::WordOrGlyph)
                     .style(theme::text::primary)
                     .font(font::PRIMARY.clone()),
             )
@@ -1927,26 +1940,25 @@ fn build_add_server_rows<'a>(
     out
 }
 
-pub fn view<'a>(
-    state: &'a State,
-    force_header_only: bool,
-    inbox_visible: bool,
-    context: ActiveContext<'a>,
-    recent_emojis: &'a [String],
-    clients: &'a data::client::Map,
-    models: &'a model::Manager,
+pub fn sidebar_buttons_reserved_height() -> f32 {
+    WINDOW_CONTROLS_TOP_PADDING * 2.0 + WINDOW_CONTROL_SIZE
+}
+
+pub fn window_controls_top_padding() -> f32 {
+    WINDOW_CONTROLS_TOP_PADDING
+}
+
+pub fn window_controls_overlay_height(config: &Config) -> f32 {
+    WINDOW_CONTROLS_TOP_PADDING
+        + panel_search_box_height(config).max(WINDOW_CONTROL_SIZE)
+}
+
+fn build_window_header_row<'a>(
     sidebar: &'a Sidebar,
-    config: &'a Config,
-    theme: &'a Theme,
+    is_empty_header: bool,
+    line_skin: bool,
+    spacing: f32,
 ) -> Element<'a, Action> {
-    let nicklist_config = &config.buffer.channel.nicklist;
-    let terminal = crate::screen::dashboard::terminal_skin_enabled();
-    let line_skin = crate::screen::dashboard::line_skin_enabled();
-    let query_lower = state.search.trim().to_ascii_lowercase();
-    let base_width = base_panel_width(config);
-    let width = sidebar.effective_right_panel_width(config);
-    let panel_scale = (width / base_width).clamp(1.0, 1.5);
-    let scale_t = (panel_scale - 1.0) / 0.5;
     let circle_btn = |icon: WindowControlIcon,
                       color: Color,
                       icon_size: f32,
@@ -1994,97 +2006,105 @@ pub fn view<'a>(
     .interaction(mouse::Interaction::AllScroll)
     .on_press(Action::DragWindow);
 
-    let make_minimize_btn = || -> Element<'a, Action> {
-        let button_el = circle_btn(
-            WindowControlIcon::Minimize,
-            WINDOW_TEXT_SECONDARY,
-            20.0,
-            Action::MinimizeWindow,
-        );
+    let make_hold_btn =
+        |button_el: Element<'a, Action>,
+         short_action: Action|
+         -> Element<'a, Action> {
+            decorate(button_el)
+                .update(
+                    move |pressed_at: &mut Option<(
+                        std::time::Instant,
+                        iced::Point,
+                    )>,
+                     inner: &mut Element<'a, Action>,
+                     tree: &mut iced::advanced::widget::Tree,
+                     event: &iced::Event,
+                     layout: iced::advanced::Layout,
+                     cursor: mouse::Cursor,
+                     renderer: &crate::widget::Renderer,
+                     shell: &mut iced::advanced::Shell<'_, Action>,
+                     viewport: &iced::Rectangle| {
+                        const HOLD_DURATION: std::time::Duration =
+                            std::time::Duration::from_millis(450);
+                        const DRAG_DISTANCE: f32 = 4.0;
 
-        decorate(button_el)
-            .update(
-                |pressed_at: &mut Option<(
-                    std::time::Instant,
-                    iced::Point,
-                )>,
-                 inner: &mut Element<'a, Action>,
-                 tree: &mut iced::advanced::widget::Tree,
-                 event: &iced::Event,
-                 layout: iced::advanced::Layout,
-                 cursor: mouse::Cursor,
-                 renderer: &crate::widget::Renderer,
-                 shell: &mut iced::advanced::Shell<'_, Action>,
-                 viewport: &iced::Rectangle| {
-                    const HOLD_DURATION: std::time::Duration =
-                        std::time::Duration::from_millis(450);
-                    const DRAG_DISTANCE: f32 = 4.0;
-
-                    match event {
-                        iced::Event::Mouse(
-                            mouse::Event::ButtonPressed {
-                                button: mouse::Button::Left,
-                                ..
-                            },
-                        ) if cursor.is_over(layout.bounds()) => {
-                            if let Some(position) = cursor.position() {
-                                *pressed_at = Some((
-                                    std::time::Instant::now(),
-                                    position,
-                                ));
-                                shell.publish(Action::MinimizeHoldStart);
-                            }
-                            shell.capture_event();
-                            return;
-                        }
-                        iced::Event::Mouse(
-                            mouse::Event::CursorMoved { position },
-                        ) => {
-                            if let Some((_, start)) = *pressed_at {
-                                let dx = position.x - start.x;
-                                let dy = position.y - start.y;
-                                if dx * dx + dy * dy
-                                    >= DRAG_DISTANCE * DRAG_DISTANCE
-                                {
-                                    *pressed_at = None;
-                                    shell.publish(
-                                        Action::MinimizeHoldCancel,
-                                    );
-                                    shell.publish(Action::DragWindow);
-                                    shell.capture_event();
-                                    return;
-                                }
-                            }
-                        }
-                        iced::Event::Mouse(
-                            mouse::Event::ButtonReleased(
-                                mouse::Button::Left,
-                            ),
-                        ) => {
-                            if let Some((pressed, _)) = pressed_at.take() {
-                                if pressed.elapsed() < HOLD_DURATION {
-                                    shell.publish(Action::MinimizeHoldCancel);
-                                    if cursor.is_over(layout.bounds()) {
-                                        shell.publish(Action::MinimizeWindow);
-                                    }
+                        match event {
+                            iced::Event::Mouse(
+                                mouse::Event::ButtonPressed {
+                                    button: mouse::Button::Left,
+                                    ..
+                                },
+                            ) if cursor.is_over(layout.bounds()) => {
+                                if let Some(position) = cursor.position() {
+                                    *pressed_at = Some((
+                                        std::time::Instant::now(),
+                                        position,
+                                    ));
+                                    shell.publish(Action::MinimizeHoldStart);
                                 }
                                 shell.capture_event();
                                 return;
                             }
+                            iced::Event::Mouse(
+                                mouse::Event::CursorMoved { position },
+                            ) => {
+                                if let Some((_, start)) = *pressed_at {
+                                    let dx = position.x - start.x;
+                                    let dy = position.y - start.y;
+                                    if dx * dx + dy * dy
+                                        >= DRAG_DISTANCE * DRAG_DISTANCE
+                                    {
+                                        *pressed_at = None;
+                                        shell.publish(
+                                            Action::MinimizeHoldCancel,
+                                        );
+                                        shell.publish(Action::DragWindow);
+                                        shell.capture_event();
+                                        return;
+                                    }
+                                }
+                            }
+                            iced::Event::Mouse(
+                                mouse::Event::ButtonReleased(
+                                    mouse::Button::Left,
+                                ),
+                            ) => {
+                                if let Some((pressed, _)) = pressed_at.take()
+                                {
+                                    if pressed.elapsed() < HOLD_DURATION {
+                                        shell.publish(
+                                            Action::MinimizeHoldCancel,
+                                        );
+                                        if cursor.is_over(layout.bounds()) {
+                                            shell.publish(
+                                                short_action.clone(),
+                                            );
+                                        }
+                                    }
+                                    shell.capture_event();
+                                    return;
+                                }
+                            }
+                            _ => {}
                         }
-                        _ => {}
-                    }
 
-                    inner.as_widget_mut().update(
-                        tree, event, layout, cursor, renderer, shell,
-                        viewport,
-                    );
-                },
-            )
+                        inner.as_widget_mut().update(
+                            tree, event, layout, cursor, renderer, shell,
+                            viewport,
+                        );
+                    },
+                )
+                .into()
+        };
+
+    let fixed_control = |el: Element<'a, Action>| -> Element<'a, Action> {
+        container(el)
+            .width(Length::Fixed(WINDOW_CONTROL_SIZE))
+            .height(Length::Fixed(WINDOW_CONTROL_SIZE))
             .into()
     };
 
-    let max_icon = if sidebar.is_fullscreen {
+    let max_icon = if sidebar.is_fullscreen || sidebar.is_maximized {
         WindowControlIcon::Restore
     } else {
         WindowControlIcon::Maximize
@@ -2095,22 +2115,36 @@ pub fn view<'a>(
         18.0,
         Action::MaximizeWindow,
     );
-    let max_btn: Element<'a, Action> = if sidebar.is_fullscreen {
-        container(max_btn_base)
-            .width(Length::Fixed(WINDOW_CONTROL_SIZE))
-            .height(Length::Fixed(WINDOW_CONTROL_SIZE))
-            .into()
+    let max_btn_with_hold =
+        make_hold_btn(max_btn_base, Action::MaximizeWindow);
+    let max_btn_inner: Element<'a, Action> = if sidebar.is_fullscreen {
+        max_btn_with_hold
     } else {
-        container(
-            mouse_area(max_btn_base)
-                .on_right_press(Action::ToggleFullscreenWindow),
-        )
-        .width(Length::Fixed(WINDOW_CONTROL_SIZE))
-        .height(Length::Fixed(WINDOW_CONTROL_SIZE))
-        .into()
+        mouse_area(max_btn_with_hold)
+            .on_right_press(Action::ToggleFullscreenWindow)
+            .into()
+    };
+    let max_btn = fixed_control(max_btn_inner);
+    let minimize_btn = || {
+        fixed_control(make_hold_btn(
+            circle_btn(
+                WindowControlIcon::Minimize,
+                WINDOW_TEXT_SECONDARY,
+                20.0,
+                Action::MinimizeWindow,
+            ),
+            Action::MinimizeWindow,
+        ))
+    };
+    let close_btn = || {
+        fixed_control(circle_btn(
+            WindowControlIcon::Close,
+            WINDOW_TEXT_PRIMARY,
+            20.0,
+            Action::CloseWindow,
+        ))
     };
 
-    let is_empty_header = matches!(context, ActiveContext::Empty);
     let lang_label = match crate::screen::dashboard::load_app_lang() {
         crate::screen::dashboard::AppLang::Es => "ES",
         crate::screen::dashboard::AppLang::En => "EN",
@@ -2165,24 +2199,14 @@ pub fn view<'a>(
             crate::screen::dashboard::ButtonsSide::Right => row![
                 lang_btn,
                 drag_area,
-                make_minimize_btn(),
+                minimize_btn(),
                 max_btn,
-                circle_btn(
-                    WindowControlIcon::Close,
-                    WINDOW_TEXT_PRIMARY,
-                    20.0,
-                    Action::CloseWindow,
-                ),
+                close_btn(),
             ],
             crate::screen::dashboard::ButtonsSide::Left => row![
-                circle_btn(
-                    WindowControlIcon::Close,
-                    WINDOW_TEXT_PRIMARY,
-                    20.0,
-                    Action::CloseWindow,
-                ),
+                close_btn(),
                 max_btn,
-                make_minimize_btn(),
+                minimize_btn(),
                 drag_area,
                 lang_btn,
             ],
@@ -2191,125 +2215,186 @@ pub fn view<'a>(
         match buttons_side {
             crate::screen::dashboard::ButtonsSide::Right => row![
                 drag_area,
-                make_minimize_btn(),
+                minimize_btn(),
                 max_btn,
-                circle_btn(
-                    WindowControlIcon::Close,
-                    WINDOW_TEXT_PRIMARY,
-                    20.0,
-                    Action::CloseWindow,
-                ),
+                close_btn(),
             ],
             crate::screen::dashboard::ButtonsSide::Left => row![
-                circle_btn(
-                    WindowControlIcon::Close,
-                    WINDOW_TEXT_PRIMARY,
-                    20.0,
-                    Action::CloseWindow,
-                ),
+                close_btn(),
                 max_btn,
-                make_minimize_btn(),
+                minimize_btn(),
                 drag_area,
             ],
         }
     }
-    .spacing(10)
+    .spacing(spacing)
     .width(Length::Fill)
     .align_y(Alignment::Center);
 
-    let graphical_buttons_mode =
-        crate::screen::dashboard::load_graphical_buttons_mode();
+    header_row.into()
+}
 
-    let header_height =
-        panel_search_box_height(config).max(WINDOW_CONTROL_SIZE);
-    let raw_header: Element<'a, Action> = container(header_row)
-        .width(Length::Fill)
-        .height(Length::Fixed(header_height))
-        .padding(padding::horizontal(10))
-        .align_y(Alignment::Center)
-        .style(move |_theme: &Theme| container::Style {
-            background: Some(Color::TRANSPARENT.into()),
-            border: Border {
-                radius: 20.0.into(),
-                width: 0.0,
-                color: Color::TRANSPARENT,
-            },
-            ..Default::default()
-        })
-        .into();
-
-    let header_box: Element<'a, Action> = match graphical_buttons_mode {
-        crate::screen::dashboard::ZoneMode
-::Off => container(
+fn apply_buttons_visibility<'a>(
+    raw_header: Element<'a, Action>,
+    graphical_buttons_mode: crate::screen::dashboard::ZoneMode,
+) -> Element<'a, Action> {
+    match graphical_buttons_mode {
+        crate::screen::dashboard::ZoneMode::Off => container(
             Space::new().width(Length::Fill).height(Length::Fixed(0.0)),
         )
         .width(Length::Fill)
         .height(Length::Fixed(0.0))
         .into(),
-        crate::screen::dashboard::ZoneMode
-::Auto => {
-            decorate(raw_header)
-                .update(
-                    |hovered: &mut bool,
-                     inner: &mut Element<'a, Action>,
-                     tree: &mut iced::advanced::widget::Tree,
-                     event: &iced::Event,
-                     layout: iced::advanced::Layout,
-                     cursor: iced::mouse::Cursor,
-                     renderer: &crate::widget::Renderer,
-                     shell: &mut iced::advanced::Shell<'_, Action>,
-                     viewport: &iced::Rectangle| {
-                        match event {
-                            iced::Event::Mouse(
-                                iced::mouse::Event::CursorMoved { .. },
-                            ) => {
-                                let now_over = cursor.is_over(layout.bounds());
-                                if *hovered != now_over {
-                                    *hovered = now_over;
-                                    shell.request_redraw();
-                                }
+        crate::screen::dashboard::ZoneMode::Auto => decorate(raw_header)
+            .update(
+                |hovered: &mut bool,
+                 inner: &mut Element<'a, Action>,
+                 tree: &mut iced::advanced::widget::Tree,
+                 event: &iced::Event,
+                 layout: iced::advanced::Layout,
+                 cursor: iced::mouse::Cursor,
+                 renderer: &crate::widget::Renderer,
+                 shell: &mut iced::advanced::Shell<'_, Action>,
+                 viewport: &iced::Rectangle| {
+                    match event {
+                        iced::Event::Mouse(
+                            iced::mouse::Event::CursorMoved { .. },
+                        ) => {
+                            let now_over = cursor.is_over(layout.bounds());
+                            if *hovered != now_over {
+                                *hovered = now_over;
+                                set_window_controls_hovered(now_over);
+                                shell.publish(
+                                    Action::WindowControlsHovered(now_over),
+                                );
+                                shell.request_redraw();
                             }
-                            iced::Event::Mouse(
-                                iced::mouse::Event::CursorLeft,
-                            ) => {
-                                if *hovered {
-                                    *hovered = false;
-                                    shell.request_redraw();
-                                }
+                        }
+                        iced::Event::Mouse(
+                            iced::mouse::Event::CursorLeft,
+                        ) => {
+                            if *hovered {
+                                *hovered = false;
+                                set_window_controls_hovered(false);
+                                shell.publish(
+                                    Action::WindowControlsHovered(false),
+                                );
+                                shell.request_redraw();
                             }
-                            _ => {}
                         }
-                        if *hovered {
-                            inner.as_widget_mut().update(
-                                tree, event, layout, cursor, renderer, shell,
-                                viewport,
-                            );
-                        }
-                    },
-                )
-                .draw(
-                    |hovered: &bool,
-                     inner: &Element<'a, Action>,
-                     tree: &iced::advanced::widget::Tree,
-                     renderer: &mut crate::widget::Renderer,
-                     theme: &Theme,
-                     style: &iced::advanced::renderer::Style,
-                     layout: iced::advanced::Layout,
-                     cursor: iced::mouse::Cursor,
-                     viewport: &iced::Rectangle| {
-                        if *hovered {
-                            inner.as_widget().draw(
-                                tree, renderer, theme, style, layout, cursor,
-                                viewport,
-                            );
-                        }
-                    },
-                )
-                .into()
-        }
-        crate::screen::dashboard::ZoneMode
-::On => raw_header,
-    };
+                        _ => {}
+                    }
+                    if *hovered {
+                        inner.as_widget_mut().update(
+                            tree, event, layout, cursor, renderer, shell,
+                            viewport,
+                        );
+                    }
+                },
+            )
+            .draw(
+                |hovered: &bool,
+                 inner: &Element<'a, Action>,
+                 tree: &iced::advanced::widget::Tree,
+                 renderer: &mut crate::widget::Renderer,
+                 theme: &Theme,
+                 style: &iced::advanced::renderer::Style,
+                 layout: iced::advanced::Layout,
+                 cursor: iced::mouse::Cursor,
+                 viewport: &iced::Rectangle| {
+                    if *hovered {
+                        inner.as_widget().draw(
+                            tree, renderer, theme, style, layout, cursor,
+                            viewport,
+                        );
+                    }
+                },
+            )
+            .into(),
+        crate::screen::dashboard::ZoneMode::On => raw_header,
+    }
+}
+
+pub fn window_controls_header<'a>(
+    sidebar: &'a Sidebar,
+) -> Element<'a, Action> {
+    let line_skin = crate::screen::dashboard::line_skin_enabled();
+    let raw_header: Element<'a, Action> = container(
+        build_window_header_row(sidebar, false, line_skin, 4.0),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(WINDOW_CONTROL_SIZE))
+    .padding(padding::horizontal(4))
+    .align_y(Alignment::Center)
+    .style(move |_theme: &Theme| container::Style {
+        background: Some(Color::TRANSPARENT.into()),
+        border: Border {
+            radius: 20.0.into(),
+            width: 0.0,
+            color: Color::TRANSPARENT,
+        },
+        ..Default::default()
+    })
+    .into();
+    apply_buttons_visibility(
+        raw_header,
+        crate::screen::dashboard::load_graphical_buttons_mode(),
+    )
+}
+
+pub fn view<'a>(
+    state: &'a State,
+    force_header_only: bool,
+    header_in_sidebar: bool,
+    inbox_visible: bool,
+    context: ActiveContext<'a>,
+    recent_emojis: &'a [String],
+    clients: &'a data::client::Map,
+    models: &'a model::Manager,
+    sidebar: &'a Sidebar,
+    config: &'a Config,
+    theme: &'a Theme,
+) -> Element<'a, Action> {
+    let nicklist_config = &config.buffer.channel.nicklist;
+    let terminal = crate::screen::dashboard::terminal_skin_enabled();
+    let line_skin = crate::screen::dashboard::line_skin_enabled();
+    let query_lower = state.search.trim().to_ascii_lowercase();
+    let base_width = base_panel_width(config);
+    let width = sidebar.effective_right_panel_width(config);
+    let panel_scale = (width / base_width).clamp(1.0, 1.5);
+    let scale_t = (panel_scale - 1.0) / 0.5;
+    let is_empty_header = matches!(context, ActiveContext::Empty);
+    let buttons_side = crate::screen::dashboard::load_buttons_side();
+    let graphical_buttons_mode =
+        crate::screen::dashboard::load_graphical_buttons_mode();
+
+    let header_height =
+        panel_search_box_height(config).max(WINDOW_CONTROL_SIZE);
+    let raw_header: Element<'a, Action> = container(
+        build_window_header_row(
+            sidebar,
+            is_empty_header,
+            line_skin,
+            10.0,
+        ),
+    )
+    .width(Length::Fill)
+    .height(Length::Fixed(header_height))
+    .padding(padding::horizontal(10))
+    .align_y(Alignment::Center)
+    .style(move |_theme: &Theme| container::Style {
+        background: Some(Color::TRANSPARENT.into()),
+        border: Border {
+            radius: 20.0.into(),
+            width: 0.0,
+            color: Color::TRANSPARENT,
+        },
+        ..Default::default()
+    })
+    .into();
+
+    let header_box: Element<'a, Action> =
+        apply_buttons_visibility(raw_header, graphical_buttons_mode);
 
     let buttons_off = matches!(
         graphical_buttons_mode,
@@ -2319,7 +2404,7 @@ pub fn view<'a>(
     let panel_mode = state.mode;
     let opened_by_wheel = state.opened_by_wheel;
     if force_header_only {
-        if buttons_off {
+        if buttons_off || header_in_sidebar {
             return Space::new().width(0).height(0).into();
         }
         let (h_align, pad) = match buttons_side {
@@ -4041,6 +4126,18 @@ layout, cursor, viewport,
         panel_col = panel_col.push(search_box);
     }
 
+    let header_reserved_on_panel = !header_in_sidebar
+        && !buttons_off
+        && !matches!(context, ActiveContext::ConfigEditor)
+        && buttons_side == crate::screen::dashboard::load_panel_side();
+    let panel_top_padding = if matches!(context, ActiveContext::ConfigEditor) {
+        0.0
+    } else if header_reserved_on_panel && window_controls_visible() {
+        window_controls_overlay_height(config) + 8.0
+    } else {
+        8.0
+    };
+
     let panel: Element<'a, Action> = decorate(
         container(
             panel_col
@@ -4051,22 +4148,10 @@ layout, cursor, viewport,
         .width(Length::Fixed(width))
         .height(Length::Fill)
         .padding(
-            padding::top(if matches!(context, ActiveContext::ConfigEditor) {
-                0.0
-            } else if is_empty_ctx {
-                right_panel_top_padding_below_header(config)
-                    + WINDOW_CONTROLS_TOP_PADDING
-            } else if !buttons_off
-                && buttons_side
-                    == crate::screen::dashboard::load_panel_side()
-            {
-                right_panel_top_padding_below_header(config)
-            } else {
-                8.0
-            })
-            .bottom(if inbox_visible { 0 } else { 8 })
-            .left(0)
-            .right(0),
+            padding::top(panel_top_padding)
+                .bottom(if inbox_visible { 0 } else { 8 })
+                .left(0)
+                .right(0),
         ),
     )
     .update(

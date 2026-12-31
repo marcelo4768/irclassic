@@ -21,7 +21,7 @@ use iced::{
 };
 use itertools::Either;
 
-use super::{Focus, Panes, Server};
+use super::{Focus, Panes, Server, tr};
 use crate::buffer::typing;
 use crate::widget::text_color_svg::TextColorSvg;
 use crate::widget::{Element, TextExt, context_menu, image, text};
@@ -51,6 +51,9 @@ pub enum Message {
     ClearBuffer(buffer::Upstream),
     OpenChannelDiscovery(Server),
     OpenServerStatus(Server),
+    JoinChannel(Server, target::Channel),
+    PartChannel(Server, target::Channel),
+    ToggleChannelList(Server),
     QuitApplication,
     Connect(Server),
     DisableAutoconnect(Server),
@@ -100,6 +103,9 @@ pub enum Event {
     ClearBuffer(buffer::Upstream),
     OpenChannelDiscovery(Server),
     OpenServerStatus(Server),
+    JoinChannel(Server, target::Channel),
+    PartChannel(Server, target::Channel),
+    RequestChannelList(Server),
     QuitApplication,
     Connect(Server),
     DisableAutoconnect(Server),
@@ -127,6 +133,7 @@ pub enum Event {
 pub struct Sidebar {
     pub hidden: bool,
     pub is_fullscreen: bool,
+    pub is_maximized: bool,
     pub has_unread_pm: bool,
     pub unread_buffers: hashbrown::HashSet<history::Kind>,
     pub highlight_buffers: hashbrown::HashSet<history::Kind>,
@@ -134,6 +141,7 @@ pub struct Sidebar {
     pub footer_btn0_alt: bool,
     pub footer_btn1_alt: bool,
     pub footer_btn2_alt: bool,
+    channel_list_server: Option<Server>,
     session_sidebar_width: Option<f32>,
     session_right_panel_width: Option<f32>,
     collapse: collapse::State,
@@ -146,6 +154,7 @@ impl Sidebar {
             Self {
                 hidden,
                 is_fullscreen: false,
+                is_maximized: false,
                 has_unread_pm: false,
                 unread_buffers: hashbrown::HashSet::new(),
                 highlight_buffers: hashbrown::HashSet::new(),
@@ -153,6 +162,7 @@ impl Sidebar {
                 footer_btn0_alt: false,
                 footer_btn1_alt: false,
                 footer_btn2_alt: false,
+                channel_list_server: None,
                 session_sidebar_width: None,
                 session_right_panel_width: None,
                 collapse: collapse::State::default(),
@@ -548,6 +558,29 @@ impl Sidebar {
             Message::Leave(buffer) => {
                 (Task::none(), Some(Event::Leave(buffer)))
             }
+            Message::JoinChannel(server, channel) => {
+                self.channel_list_server = None;
+                (
+                    Task::none(),
+                    Some(Event::JoinChannel(server, channel)),
+                )
+            }
+            Message::PartChannel(server, channel) => (
+                Task::none(),
+                Some(Event::PartChannel(server, channel)),
+            ),
+            Message::ToggleChannelList(server) => {
+                if self.channel_list_server.as_ref() == Some(&server) {
+                    self.channel_list_server = None;
+                    (Task::none(), None)
+                } else {
+                    self.channel_list_server = Some(server.clone());
+                    (
+                        Task::none(),
+                        Some(Event::RequestChannelList(server)),
+                    )
+                }
+            }
             Message::ToggleCommandBar => {
                 (Task::none(), Some(Event::ToggleCommandBar))
             }
@@ -629,6 +662,9 @@ impl Sidebar {
             }
             Message::ToggleFooterBtn0Alt => {
                 self.footer_btn0_alt = !self.footer_btn0_alt;
+                if !self.footer_btn0_alt {
+                    self.channel_list_server = None;
+                }
                 (Task::none(), None)
             }
             Message::ToggleFooterBtn1Alt => {
@@ -651,6 +687,7 @@ impl Sidebar {
         _theme: &'a Theme,
         _show_muted_buffers: bool,
         is_horizontal: bool,
+        selected_server: Option<&Server>,
     ) -> Element<'a, Message> {
         let terminal = super::terminal_skin_enabled();
         let line_skin = super::line_skin_enabled();
@@ -664,14 +701,11 @@ impl Sidebar {
 
         let input_font_size =
             config.font.size.map_or(theme::TEXT_SIZE, f32::from);
-        let nicklist_width = config
-            .buffer
-            .channel
-            .nicklist
-            .width
-            .unwrap_or(228.0)
-            .max(228.0);
-        let tri_w = ((nicklist_width - 8.0) / 3.0).max(28.0);
+        // El trío inferior Horizontal debe compartir exactamente el ancho,
+        // alto y espaciado del trío superior del panel derecho, que escala
+        // con el borde inteligente entre 1.0x y 1.5x.
+        let right_panel_width = self.effective_right_panel_width(config);
+        let tri_w = ((right_panel_width - 8.0) / 3.0).max(1.0);
         let bar_h = (input_font_size * 1.2 + 21.0).round();
 
         let icon_sz = if is_horizontal {
@@ -680,7 +714,16 @@ impl Sidebar {
             16.0
         };
 
-        let btn0_icon: Element<'a, Message> = if self.footer_btn0_alt {
+        let server_channel_list = self.footer_btn0_alt
+            && selected_server.is_some();
+        let btn0_icon: Element<'a, Message> = if server_channel_list {
+            text("#")
+                .size(icon_sz)
+                .line_height(LineHeight::Relative(1.0))
+                .font(font::PRIMARY.clone())
+                .style(theme::text::secondary)
+                .into()
+        } else if self.footer_btn0_alt {
             icon::show()
                 .width(icon_sz)
                 .height(icon_sz)
@@ -693,7 +736,11 @@ impl Sidebar {
                 .into()
         };
         let btn0_msg = if self.footer_btn0_alt {
-            Message::HideSidebar
+            if let Some(server) = selected_server {
+                Message::ToggleChannelList(server.clone())
+            } else {
+                Message::HideSidebar
+            }
         } else {
             Message::OpenAddServer
         };
@@ -939,6 +986,7 @@ impl Sidebar {
         theme: &'a Theme,
         show_muted_buffers: bool,
         typing_animation: Option<&'a typing::Animation>,
+        buttons_in_sidebar: bool,
     ) -> Option<Element<'a, Message>> {
         if self.hidden {
             return None;
@@ -947,6 +995,35 @@ impl Sidebar {
         let terminal = super::terminal_skin_enabled();
         let line_skin = super::line_skin_enabled();
         let is_horizontal = config.sidebar.position.is_horizontal();
+
+        let selected_server = panes.get_focused().and_then(|(_, _, pane)| {
+            match pane.buffer.upstream() {
+                Some(buffer::Upstream::Server(server)) => Some(server.clone()),
+                _ => None,
+            }
+        });
+        let channel_list_server = self
+            .channel_list_server
+            .clone()
+            .filter(|server| selected_server.as_ref() == Some(server));
+
+        let inbox_auto_hidden = !terminal
+            && matches!(
+                config.sidebar.position,
+                sidebar::Position::Left | sidebar::Position::Right
+            )
+            && super::load_graphical_inbox_mode() == super::InboxMode::Auto
+            && match panes.get_focused().map(|(_, _, pane)| &pane.buffer) {
+                Some(crate::buffer::Buffer::Channel(channel)) => {
+                    !channel.graphical_inbox_visible
+                        && channel.input_view.is_empty()
+                }
+                Some(crate::buffer::Buffer::Query(query)) => {
+                    !query.graphical_inbox_visible
+                        && query.input_view.is_empty()
+                }
+                _ => false,
+            };
 
         let is_config_editor_focused =
             panes.iter_visible().any(|(window_id, pane, state)| {
@@ -967,6 +1044,7 @@ impl Sidebar {
                 theme,
                 show_muted_buffers,
                 is_horizontal,
+                selected_server.as_ref(),
             );
 
             let save_config_button: Option<Element<'a, Message>> =
@@ -989,21 +1067,26 @@ impl Sidebar {
                     .into()
                 });
 
-            let sidebar_buffer_groups = self.sidebar_buffer_groups(
-                servers,
-                clients,
-                models,
-                panes,
-                config,
-                show_muted_buffers,
-                false,
-            );
-
             let mut buffers = vec![];
 
-            if is_horizontal {
-                buffers.push(space::horizontal().width(4).into());
-            }
+            if let Some(server) = channel_list_server.as_ref() {
+                buffers.extend(sidebar_channel_list_items(
+                    server, clients, config, theme, width,
+                ));
+            } else {
+                let sidebar_buffer_groups = self.sidebar_buffer_groups(
+                    servers,
+                    clients,
+                    models,
+                    panes,
+                    config,
+                    show_muted_buffers,
+                    false,
+                );
+
+                if is_horizontal {
+                    buffers.push(space::horizontal().width(4).into());
+                }
 
             for (index, sidebar_buffer_group) in
                 sidebar_buffer_groups.into_iter().enumerate()
@@ -1094,6 +1177,7 @@ impl Sidebar {
                     }
                 }
             }
+            }
 
             let bubble_style = move |theme: &Theme| {
                 if terminal {
@@ -1162,13 +1246,18 @@ impl Sidebar {
                         .padding(padding::vertical(6).horizontal(6))
                         .style(bubble_style);
 
-                    let content = column![list_bubble]
-                        .extend(save_config_button)
-                        .push(container(footer_bar).width(width))
+                    let mut content = column![list_bubble]
+                        .extend(save_config_button);
+                    if !inbox_auto_hidden {
+                        content = content
+                            .push(container(footer_bar).width(width));
+                    }
+                    let content = content
                         .width(width)
+                        .height(Length::Fill)
                         .spacing(8);
 
-                    container(content)
+                    container(content).height(Length::Fill)
                 }
                 sidebar::Position::Top | sidebar::Position::Bottom => {
                     let input_font_size =
@@ -1217,13 +1306,21 @@ impl Sidebar {
 
         let platform_specific_padding =
             platform_specific::sidebar_padding(config);
+        let buttons_in_sidebar_visible = buttons_in_sidebar
+            && crate::buffer::right_panel::window_controls_visible();
+        let side_top_padding = if buttons_in_sidebar_visible {
+            crate::buffer::right_panel::sidebar_buttons_reserved_height()
+                + platform_specific_padding as f32
+        } else {
+            8.0 + platform_specific_padding as f32
+        };
 
         let outer_padding = match config.sidebar.position {
-            sidebar::Position::Left => padding::top(8 + platform_specific_padding)
+            sidebar::Position::Left => padding::top(side_top_padding)
                 .bottom(8)
                 .left(8)
                 .right(0),
-            sidebar::Position::Right => padding::top(8 + platform_specific_padding)
+            sidebar::Position::Right => padding::top(side_top_padding)
                 .bottom(8)
                 .right(8)
                 .left(0),
@@ -2040,6 +2137,255 @@ fn upstream_buffer_button<'a>(
     )
 }
 
+fn sidebar_channel_list_items<'a>(
+    server: &Server,
+    clients: &'a data::client::Map,
+    config: &'a Config,
+    theme: &'a Theme,
+    width: Length,
+) -> Vec<Element<'a, Message>> {
+    let chantypes = clients.get_server_chantypes_or_default(server);
+    let casemapping = clients.get_server_casemapping_or_default(server);
+    let text_align = match config.sidebar.position {
+        sidebar::Position::Right => Alignment::End,
+        _ => Alignment::Start,
+    };
+    let font_size = config
+        .sidebar
+        .secondary_font_size
+        .or(config.font.size)
+        .map(f32::from);
+
+    let status_item = |status: &'static str| -> Element<'a, Message> {
+        container(
+            text(status)
+                .line_height(LineHeight::Relative(1.0))
+                .size_maybe(font_size)
+                .style(theme::text::secondary)
+                .font_maybe(
+                    theme::font_style::secondary(theme).map(font::get),
+                )
+                .wrapping(Wrapping::None)
+                .ellipsis(Ellipsis::End),
+        )
+        .width(width)
+        .align_x(text_align)
+        .padding(config.sidebar.padding.buffer)
+        .into()
+    };
+
+    let Some(manager) = clients.get_channel_discovery_manager(server) else {
+        return vec![status_item(tr(
+            "Loading channels...",
+            "Cargando salas...",
+        ))];
+    };
+
+    let channels = manager.items("", chantypes);
+    if channels.is_empty() {
+        let status = if !clients.get_server_is_connected(server) {
+            tr("Disconnected", "Desconectado")
+        } else {
+            match manager.status {
+                Some(data::channel_discovery::Status::Updated(_)) => {
+                    tr("No channels found", "No se encontraron salas")
+                }
+                _ => tr("Loading channels...", "Cargando salas..."),
+            }
+        };
+        return vec![status_item(status)];
+    }
+
+    channels
+        .into_iter()
+        .map(|(name, _topic, _user_count)| {
+            let channel = target::Channel::from_str(
+                name.as_str(),
+                chantypes,
+                casemapping,
+            );
+            let content = container(
+                text(name.as_str())
+                    .line_height(LineHeight::Relative(1.0))
+                    .size_maybe(font_size)
+                    .style(theme::text::primary)
+                    .font_maybe(
+                        theme::font_style::primary(theme).map(font::get),
+                    )
+                    .wrapping(Wrapping::None)
+                    .ellipsis(Ellipsis::End),
+            )
+            .width(Length::Fill)
+            .align_x(text_align);
+
+            button(
+                content
+                    .width(width)
+                    .padding(Padding::default().bottom(1)),
+            )
+            .style(|theme, status| {
+                theme::button::sidebar_buffer(theme, status, false, false)
+            })
+            .padding(config.sidebar.padding.buffer)
+            .on_press(Message::JoinChannel(server.clone(), channel))
+            .into()
+        })
+        .collect()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ChannelMenuEntry {
+    Join,
+    Leave,
+    ShowServer,
+    Clear,
+    Remove,
+}
+
+fn channel_context_menu<'a>(
+    config: &'a Config,
+    server: &Server,
+    channel: &target::Channel,
+    base: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let entries = vec![
+        ChannelMenuEntry::Join,
+        ChannelMenuEntry::Leave,
+        ChannelMenuEntry::ShowServer,
+        ChannelMenuEntry::Clear,
+        ChannelMenuEntry::Remove,
+    ];
+    let server = server.clone();
+    let channel = channel.clone();
+    let upstream = buffer::Upstream::Channel(server.clone(), channel.clone());
+
+    context_menu(
+        context_menu::MouseButton::default(),
+        context_menu::Anchor::Cursor,
+        context_menu::ToggleBehavior::KeepOpen,
+        Some(mouse::Interaction::Pointer),
+        base,
+        entries,
+        move |entry, length| {
+            let (label, message): (&'static str, Message) = match entry {
+                ChannelMenuEntry::Join => (
+                    tr("Join", "Entrar"),
+                    Message::JoinChannel(server.clone(), channel.clone()),
+                ),
+                ChannelMenuEntry::Leave => (
+                    tr("Leave", "Salir"),
+                    Message::PartChannel(server.clone(), channel.clone()),
+                ),
+                ChannelMenuEntry::ShowServer => (
+                    tr("Show Server", "Mostrar Servidor"),
+                    Message::OpenServerStatus(server.clone()),
+                ),
+                ChannelMenuEntry::Clear => (
+                    tr("Clear", "Limpiar"),
+                    Message::ClearBuffer(upstream.clone()),
+                ),
+                ChannelMenuEntry::Remove => (
+                    tr("Remove", "Eliminar"),
+                    Message::Leave(upstream.clone()),
+                ),
+            };
+
+            button(text(label))
+                .width(length)
+                .padding(config.context_menu.padding.entry)
+                .style(|theme, status| {
+                    theme::button::context_menu_entry(theme, status, false)
+                })
+                .on_press(message)
+                .into()
+        },
+    )
+    .into()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ServerMenuEntry {
+    Connect,
+    Disconnect,
+    Hide,
+    Clear,
+    Remove,
+    ChannelList,
+}
+
+fn server_context_menu<'a>(
+    config: &'a Config,
+    server: &Server,
+    is_expanded: bool,
+    base: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let entries = vec![
+        ServerMenuEntry::Connect,
+        ServerMenuEntry::Disconnect,
+        ServerMenuEntry::Hide,
+        ServerMenuEntry::Clear,
+        ServerMenuEntry::Remove,
+        ServerMenuEntry::ChannelList,
+    ];
+    let server = server.clone();
+    let next_visibility = if is_expanded {
+        SidebarVisibility::Collapsed
+    } else {
+        SidebarVisibility::Expanded
+    };
+    let upstream = buffer::Upstream::Server(server.clone());
+
+    context_menu(
+        context_menu::MouseButton::default(),
+        context_menu::Anchor::Cursor,
+        context_menu::ToggleBehavior::KeepOpen,
+        Some(mouse::Interaction::Pointer),
+        base,
+        entries,
+        move |entry, length| {
+            let (label, message): (&'static str, Message) = match entry {
+                ServerMenuEntry::Connect => (
+                    tr("Connect", "Conectar"),
+                    Message::Connect(server.clone()),
+                ),
+                ServerMenuEntry::Disconnect => (
+                    tr("Disconnect", "Desconectar"),
+                    Message::Leave(upstream.clone()),
+                ),
+                ServerMenuEntry::Hide => (
+                    tr("Hide", "Ocultar"),
+                    Message::SetServerVisibility(
+                        server.clone(),
+                        next_visibility,
+                    ),
+                ),
+                ServerMenuEntry::Clear => (
+                    tr("Clear", "Limpiar"),
+                    Message::ClearBuffer(upstream.clone()),
+                ),
+                ServerMenuEntry::Remove => (
+                    tr("Remove", "Eliminar"),
+                    Message::RemoveServer(server.clone()),
+                ),
+                ServerMenuEntry::ChannelList => (
+                    tr("Channel list", "Lista de canales"),
+                    Message::OpenChannelDiscovery(server.clone()),
+                ),
+            };
+
+            button(text(label))
+                .width(length)
+                .padding(config.context_menu.padding.entry)
+                .style(|theme, status| {
+                    theme::button::context_menu_entry(theme, status, false)
+                })
+                .on_press(message)
+                .into()
+        },
+    )
+    .into()
+}
+
 fn upstream_buffer_context_menu<'a>(
     context: UpstreamButtonContext<'a>,
     base: Element<'a, Message>,
@@ -2054,8 +2400,20 @@ fn upstream_buffer_context_menu<'a>(
         supports_detach,
         models,
         theme,
+        collapse,
+        server_sidebar_visibility,
         ..
     } = context;
+
+    if let buffer::Upstream::Server(server) = &buffer {
+        let is_expanded =
+            collapse.is_expanded(server, server_sidebar_visibility);
+        return server_context_menu(config, server, is_expanded, base);
+    }
+
+    if let buffer::Upstream::Channel(server, channel) = &buffer {
+        return channel_context_menu(config, server, channel, base);
+    }
 
     let entries = Entry::list(
         &buffer.clone().into(),
@@ -2090,7 +2448,8 @@ fn upstream_buffer_context_menu<'a>(
                         .cloned()
                         .collect::<Vec<_>>();
                     (
-                        "Close all queries".into(),
+                        tr("Close all queries", "Cerrar todas las consultas")
+                            .into(),
                         if queries.is_empty() {
                             None
                         } else {
@@ -2101,58 +2460,76 @@ fn upstream_buffer_context_menu<'a>(
                         },
                     )
                 }
-                Entry::ClearBuffer => {
-                    ("Clear".into(), Some(Message::ClearBuffer(buffer.clone())))
-                }
+                Entry::ClearBuffer => (
+                    tr("Clear", "Limpiar").into(),
+                    Some(Message::ClearBuffer(buffer.clone())),
+                ),
                 Entry::ChannelDiscovery => (
-                    "Channel List".into(),
+                    tr("Channel list", "Lista de canales").into(),
                     Some(Message::OpenChannelDiscovery(
                         buffer.as_server().clone(),
                     )),
                 ),
                 Entry::NewPane => (
-                    "Open in new pane".into(),
+                    tr("Open in new pane", "Abrir en un panel nuevo").into(),
                     Some(Message::New(buffer.clone().into())),
                 ),
                 Entry::Popout => (
-                    "Open in new window".into(),
+                    tr("Open in new window", "Abrir en una ventana nueva")
+                        .into(),
                     Some(Message::Popout(buffer.clone().into())),
                 ),
                 Entry::Replace => (
-                    "Replace current pane".into(),
+                    tr(
+                        "Replace current pane",
+                        "Reemplazar el panel actual",
+                    )
+                    .into(),
                     Some(Message::Replace(buffer.clone().into())),
                 ),
-                Entry::Close(window, pane) => {
-                    ("Close pane".into(), Some(Message::Close(window, pane)))
-                }
+                Entry::Close(window, pane) => (
+                    tr("Close pane", "Cerrar panel").into(),
+                    Some(Message::Close(window, pane)),
+                ),
                 Entry::Swap(window, pane) => (
-                    "Swap with current pane".into(),
+                    tr(
+                        "Swap with current pane",
+                        "Intercambiar con el panel actual",
+                    )
+                    .into(),
                     Some(Message::Swap(window, pane)),
                 ),
                 Entry::Detach => (
-                    "Detach from channel".into(),
+                    tr("Detach from channel", "Separar del canal").into(),
                     Some(Message::Detach(buffer.clone())),
                 ),
                 Entry::Leave => (
                     match &buffer {
-                        buffer::Upstream::Server(_) => "Disconnect".into(),
-                        buffer::Upstream::Channel(_, _) => "Leave".into(),
-                        buffer::Upstream::Query(_, _) => "Close query".into(),
+                        buffer::Upstream::Server(_) => {
+                            tr("Disconnect", "Desconectar").into()
+                        }
+                        buffer::Upstream::Channel(_, _) => {
+                            tr("Leave", "Salir").into()
+                        }
+                        buffer::Upstream::Query(_, _) => {
+                            tr("Close query", "Cerrar consulta").into()
+                        }
                     },
                     Some(Message::Leave(buffer.clone())),
                 ),
                 Entry::Connect => (
-                    "Connect to server".into(),
+                    tr("Connect to server", "Conectar al servidor").into(),
                     Some(Message::Connect(buffer.as_server().clone())),
                 ),
                 Entry::DisableAutoconnect => (
-                    "Disable autoconnect".into(),
+                    tr("Disable autoconnect", "Desactivar autoconexión")
+                        .into(),
                     Some(Message::DisableAutoconnect(
                         buffer.as_server().clone(),
                     )),
                 ),
                 Entry::Remove => (
-                    "Remove".into(),
+                    tr("Remove", "Eliminar").into(),
                     Some(Message::Remove(buffer.as_server().clone())),
                 ),
                 Entry::Context => match &buffer {
@@ -2200,7 +2577,7 @@ fn upstream_buffer_context_menu<'a>(
                 .width(length)
                 .padding(config.context_menu.padding.entry)
                 .style(|theme, status| {
-                    theme::button::primary(theme, status, false)
+                    theme::button::context_menu_entry(theme, status, false)
                 })
                 .on_press_maybe(message)
                 .into()
@@ -2418,22 +2795,29 @@ fn internal_buffer_button<'a>(
             move |entry, length| {
                 let (content, message) = match entry {
                     Entry::NewPane => (
-                        "Open in new pane",
+                        tr("Open in new pane", "Abrir en un panel nuevo"),
                         Some(Message::New(buffer.clone().into())),
                     ),
                     Entry::Popout => (
-                        "Open in new window",
+                        tr("Open in new window", "Abrir en una ventana nueva"),
                         Some(Message::Popout(buffer.clone().into())),
                     ),
                     Entry::Replace => (
-                        "Replace current pane",
+                        tr(
+                            "Replace current pane",
+                            "Reemplazar el panel actual",
+                        ),
                         Some(Message::Replace(buffer.clone().into())),
                     ),
-                    Entry::Close(window, pane) => {
-                        ("Close pane", Some(Message::Close(window, pane)))
-                    }
+                    Entry::Close(window, pane) => (
+                        tr("Close pane", "Cerrar panel"),
+                        Some(Message::Close(window, pane)),
+                    ),
                     Entry::Swap(window, pane) => (
-                        "Swap with current pane",
+                        tr(
+                            "Swap with current pane",
+                            "Intercambiar con el panel actual",
+                        ),
                         Some(Message::Swap(window, pane)),
                     ),
                     Entry::Context => {
@@ -2468,7 +2852,7 @@ fn internal_buffer_button<'a>(
                     .width(length)
                     .padding(config.context_menu.padding.entry)
                     .style(|theme, status| {
-                        theme::button::primary(theme, status, false)
+                        theme::button::context_menu_entry(theme, status, false)
                     })
                     .on_press_maybe(message)
                     .into()

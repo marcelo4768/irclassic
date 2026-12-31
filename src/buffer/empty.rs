@@ -246,7 +246,8 @@ impl Empty {
                 }
                 super::right_panel::Action::MinimizeHoldStart
                 | super::right_panel::Action::MinimizeHoldCancel
-                | super::right_panel::Action::MinimizeHoldTick(_) => {
+                | super::right_panel::Action::MinimizeHoldTick(_)
+                | super::right_panel::Action::WindowControlsHovered(_) => {
                     (Task::none(), None)
                 }
                 super::right_panel::Action::MaximizeWindow => {
@@ -381,6 +382,7 @@ pub fn view<'a>(
     config: &'a Config,
     sidebar: &'a sidebar::Sidebar,
     theme: &'a Theme,
+    buttons_in_sidebar: bool,
 ) -> Element<'a, Message> {
     let smooth = config.runtime.smooth_scrolling;
     let base_font = config.font.size.map_or(crate::theme::TEXT_SIZE, f32::from);
@@ -506,6 +508,7 @@ pub fn view<'a>(
     let header_only = super::right_panel::view(
         &state.right_panel,
         true,
+        buttons_in_sidebar,
         false,
         super::right_panel::ActiveContext::Empty,
         &[],
@@ -520,6 +523,7 @@ pub fn view<'a>(
     let panel_slot = super::right_panel::view(
         &state.right_panel,
         false,
+        buttons_in_sidebar,
         false,
         super::right_panel::ActiveContext::Empty,
         &[],
@@ -614,7 +618,7 @@ pub fn view<'a>(
         .into()
     });
 
-    iced::widget::stack![
+    let base: Element<'a, Message> = iced::widget::stack![
         center_prompt,
         container(panel_slot)
             .width(Length::Fill)
@@ -624,12 +628,21 @@ pub fn view<'a>(
             .align_y(alignment::Vertical::Top),
     ]
     .extend(empty_buffers_hint)
-    .push(
-        container(header_only)
-            .width(Length::Fill)
-            .align_y(alignment::Vertical::Top),
-    )
     .width(Length::Fill)
     .height(Length::Fill)
-    .into()
+    .into();
+
+    if buttons_in_sidebar {
+        base
+    } else {
+        iced::widget::stack![
+            base,
+            container(header_only)
+                .width(Length::Fill)
+                .align_y(alignment::Vertical::Top),
+        ]
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+    }
 }

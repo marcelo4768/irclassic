@@ -270,6 +270,12 @@ struct Halloy {
     last_unread_pm_badge: i64,
 }
 
+#[derive(Clone, Copy)]
+enum WindowEdgeAction {
+    Drag,
+    Resize(iced::window::Direction),
+}
+
 impl Halloy {
     fn modal_for_missing_keyring_password(
         error: &config::Error,
@@ -576,6 +582,7 @@ impl Halloy {
         halloy.main_window.windowed_size = size;
         if let Screen::Dashboard(dashboard) = &mut halloy.screen {
             dashboard.set_fullscreen_state(false);
+            dashboard.set_maximized_state(maximized);
         }
 
         let sync_deco_task = halloy.sync_main_window_decorations();
@@ -615,6 +622,20 @@ impl Halloy {
 
         if let Some(url) = url_received {
             commands.push(halloy.handle_url(url));
+        }
+
+        // Give the inbox text editor explicit focus on launch so the first
+        // keystroke is delivered to the widget instead of being dropped
+        // before focus has been applied.
+        {
+            let focus_task = if let Screen::Dashboard(dashboard) =
+                &mut halloy.screen
+            {
+                dashboard.refocus_pane().map(Message::Dashboard)
+            } else {
+                Task::none()
+            };
+            commands.push(focus_task);
         }
 
         (halloy, Task::batch(commands))
@@ -1624,6 +1645,9 @@ impl Halloy {
             Message::WindowMaximizeChecked(is_maximized) => {
                 let changed = self.main_window.maximized != is_maximized;
                 self.main_window.update_maximize(is_maximized);
+                if let Screen::Dashboard(dashboard) = &mut self.screen {
+                    dashboard.set_maximized_state(is_maximized);
+                }
                 if changed {
                     self.save_main_window_settings()
                 } else {
@@ -2110,100 +2134,107 @@ impl Halloy {
             )
             .padding(padding::top(platform_specific_padding));
 
-            #[derive(Clone)]
-            struct CornerResize(iced::window::Direction);
+            let corner_size = 12.0;
+            let top_drag_height = 8.0;
 
             let corner_handle = |direction: iced::window::Direction,
-                                 cursor: iced::mouse::Interaction,
-                                 width: f32,
-                                 height: f32|
-             -> Element<'_, CornerResize> {
+                                 cursor: iced::mouse::Interaction|
+             -> Element<'_, WindowEdgeAction> {
                 iced::widget::mouse_area(
-                    iced::widget::Space::new().width(width).height(height),
+                    iced::widget::Space::new()
+                        .width(Length::Fixed(corner_size))
+                        .height(Length::Fixed(corner_size)),
                 )
                 .interaction(cursor)
-                .on_press(CornerResize(direction))
+                .on_press(WindowEdgeAction::Resize(direction))
                 .into()
             };
 
-            let corners_overlay: Element<'_, Message> = if is_fullscreen
-                || self.main_window.maximized
-            {
-                iced::widget::Space::new().width(0).height(0).into()
-            } else {
-                Element::new(
-                    column![
-                        iced::widget::row![
-                            corner_handle(
-                                iced::window::Direction::NorthWest,
-                                iced::mouse::Interaction::ResizingDiagonallyDown,
-                                16.0,
-                                8.0,
-                            ),
-                            iced::widget::Space::new().width(Length::Fill),
-                            corner_handle(
-                                iced::window::Direction::NorthEast,
-                                iced::mouse::Interaction::ResizingDiagonallyUp,
-                                16.0,
-                                8.0,
-                            ),
-                        ],
-                        iced::widget::Space::new().height(Length::Fill),
-                        iced::widget::row![
-                            corner_handle(
-                                iced::window::Direction::SouthWest,
-                                iced::mouse::Interaction::ResizingDiagonallyUp,
-                                16.0,
-                                16.0,
-                            ),
-                            iced::widget::Space::new().width(Length::Fill),
-                            corner_handle(
-                                iced::window::Direction::SouthEast,
-                                iced::mouse::Interaction::ResizingDiagonallyDown,
-                                16.0,
-                                16.0,
-                            ),
-                        ],
-                    ]
-                    .width(Length::Fill)
-                    .height(Length::Fill),
-                )
-                .map(move |CornerResize(dir)| Message::DragResizeWindow(id, dir))
-            };
+            let show_corners = !is_fullscreen && !self.main_window.maximized;
 
-            let top_drag_strip: Element<'_, Message> = if show_top_drag_strip {
-                #[derive(Clone)]
-                struct TopDrag;
-
-                let strip = iced::widget::mouse_area(
+            let top_center_drag: Element<'_, WindowEdgeAction> =
+                if show_top_drag_strip {
+                    iced::widget::mouse_area(
+                        iced::widget::Space::new()
+                            .width(Length::Fill)
+                            .height(Length::Fixed(top_drag_height)),
+                    )
+                    .interaction(iced::mouse::Interaction::AllScroll)
+                    .on_press(WindowEdgeAction::Drag)
+                    .into()
+                } else {
                     iced::widget::Space::new()
                         .width(Length::Fill)
-                        .height(Length::Fixed(8.0)),
-                )
-                .interaction(iced::mouse::Interaction::AllScroll)
-                .on_press(TopDrag);
-                let strip: Element<'_, Message> = Element::new(strip)
-                    .map(move |TopDrag| Message::DragWindow(id));
+                        .height(Length::Fixed(0.0))
+                        .into()
+                };
 
-                iced::widget::container(strip)
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .align_y(iced::alignment::Vertical::Top)
-                    .into()
+            let top_edge_row: Element<'_, WindowEdgeAction> = if show_corners {
+                iced::widget::row![
+                    corner_handle(
+                        iced::window::Direction::NorthWest,
+                        iced::mouse::Interaction::ResizingDiagonallyDown,
+                    ),
+                    top_center_drag,
+                    corner_handle(
+                        iced::window::Direction::NorthEast,
+                        iced::mouse::Interaction::ResizingDiagonallyUp,
+                    ),
+                ]
+                .width(Length::Fill)
+                .align_y(iced::Alignment::Start)
+                .into()
+            } else if show_top_drag_strip {
+                top_center_drag
             } else {
                 iced::widget::Space::new().width(0).height(0).into()
             };
 
-            // Keep drag/resize overlays below the app content so window
-            // controls always receive clicks first; empty areas still fall
-            // through to these interactive zones.
-            let content = iced::widget::stack![
-                top_drag_strip,
-                corners_overlay,
-                content
-            ]
-            .width(Length::Fill)
-            .height(Length::Fill);
+            let bottom_edge_row: Element<'_, WindowEdgeAction> =
+                if show_corners {
+                    iced::widget::row![
+                        corner_handle(
+                            iced::window::Direction::SouthWest,
+                            iced::mouse::Interaction::ResizingDiagonallyUp,
+                        ),
+                        iced::widget::Space::new().width(Length::Fill),
+                        corner_handle(
+                            iced::window::Direction::SouthEast,
+                            iced::mouse::Interaction::ResizingDiagonallyDown,
+                        ),
+                    ]
+                    .width(Length::Fill)
+                    .align_y(iced::Alignment::End)
+                    .into()
+                } else {
+                    iced::widget::Space::new().width(0).height(0).into()
+                };
+
+            // Place the thin top drag strip (y in [0, 8)) and 12x12 corner
+            // handles above `content` so inner widgets (scrollables, panes,
+            // text editors) cannot capture left-press events before drag or
+            // drag_resize fires. Window buttons start at y >= 8 and x >= 18
+            // from the window edge, so they remain unobstructed.
+            let window_edges_overlay: Element<'_, Message> = Element::new(
+                column![
+                    top_edge_row,
+                    iced::widget::Space::new().height(Length::Fill),
+                    bottom_edge_row,
+                ]
+                .width(Length::Fill)
+                .height(Length::Fill),
+            )
+            .map(move |action| match action {
+                WindowEdgeAction::Drag => Message::DragWindow(id),
+                WindowEdgeAction::Resize(dir) => {
+                    Message::DragResizeWindow(id, dir)
+                }
+            });
+
+            let content =
+                iced::widget::stack![content, window_edges_overlay]
+                    .width(Length::Fill)
+                    .height(Length::Fill);
 
             // Modals might have a id representing which window to be presented on.
             // If modal has no id, we show them on main_window.

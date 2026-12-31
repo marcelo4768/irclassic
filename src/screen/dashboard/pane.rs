@@ -73,11 +73,14 @@ impl Pane {
         config: &'a Config,
         theme: &'a Theme,
         settings: Option<&'a buffer::Settings>,
-        _is_popout: bool,
+        is_popout: bool,
         channels_context: &'a dyn ChannelsContext,
         nicklist_auto_hide: bool,
         buffer_history: &'a std::collections::VecDeque<data::buffer::Upstream>,
     ) -> widget::Content<'a, Message> {
+        let buttons_in_sidebar = !is_popout
+            && !sidebar.hidden
+            && crate::screen::dashboard::buttons_dock_in_sidebar(config);
         let content = self
             .buffer
             .view(
@@ -95,6 +98,7 @@ impl Pane {
                 channels_context,
                 nicklist_auto_hide,
                 buffer_history,
+                buttons_in_sidebar,
             )
             .map(move |msg| Message::Buffer(id, msg));
 

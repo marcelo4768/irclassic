@@ -607,16 +607,21 @@ pub fn view<'a>(
         crate::buffer::right_panel::Action::DragWindow,
     ));
 
+    let max_icon = if sidebar.is_fullscreen || sidebar.is_maximized {
+        "❐"
+    } else {
+        "□"
+    };
     let max_btn: Element<'a, Message> = if sidebar.is_fullscreen {
         circle_btn(
-            "❐",
+            max_icon,
             Message::RightPanel(
                 crate::buffer::right_panel::Action::MaximizeWindow,
             ),
         )
     } else {
         iced::widget::mouse_area(circle_btn(
-            "□",
+            max_icon,
             Message::RightPanel(
                 crate::buffer::right_panel::Action::MaximizeWindow,
             ),
@@ -795,6 +800,7 @@ pub fn view<'a>(
     let panel_body = container(
         crate::buffer::right_panel::view(
             &state.right_panel,
+            false,
             false,
             true,
             crate::buffer::right_panel::ActiveContext::ConfigEditor,

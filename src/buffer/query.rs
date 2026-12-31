@@ -269,6 +269,7 @@ pub fn view<'a>(
     channels_context: &'a dyn context_menu::ChannelsContext,
     nicklist_auto_hide: bool,
     buffer_history: &'a std::collections::VecDeque<buffer::Upstream>,
+    buttons_in_sidebar: bool,
 ) -> Element<'a, Message> {
     let server = &state.server;
     let connected = matches!(clients.status(server), client::Status::Connected);
@@ -538,6 +539,7 @@ pub fn view<'a>(
     let panel = super::right_panel::view(
         &state.right_panel,
         false,
+        buttons_in_sidebar,
         show_text_input,
         super::right_panel::ActiveContext::Query { server, query },
         state.input_view.recent_emojis(),
@@ -617,7 +619,9 @@ pub fn view<'a>(
             if buttons_visible {
                 stack![
                     drag_box(),
-                    terminal_window_controls_box(sidebar.is_fullscreen)
+                    terminal_window_controls_box(
+                        sidebar.is_fullscreen || sidebar.is_maximized,
+                    )
                 ]
                     .width(Length::Fill)
                     .height(Length::Fixed(59.0))
@@ -1053,6 +1057,7 @@ pub fn view<'a>(
     let buttons_overlay: Element<'a, Message> = super::right_panel::view(
         &state.right_panel,
         true,
+        buttons_in_sidebar,
         show_text_input,
         super::right_panel::ActiveContext::Query { server, query },
         state.input_view.recent_emojis(),
@@ -1065,6 +1070,24 @@ pub fn view<'a>(
     .map(Message::RightPanel);
 
     let panel_side = crate::screen::dashboard::load_panel_side();
+    let buttons_visible = !matches!(
+        crate::screen::dashboard::load_graphical_buttons_mode(),
+        crate::screen::dashboard::ZoneMode::Off
+    );
+    let reserve_chat_header = !buttons_in_sidebar && buttons_visible;
+    let chat_area: Element<'a, Message> = if reserve_chat_header {
+        container(chat_area)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .padding(padding::top(
+                crate::buffer::right_panel::window_controls_overlay_height(
+                    config,
+                ),
+            ))
+            .into()
+    } else {
+        chat_area
+    };
     let subview_pw = sidebar.effective_right_panel_width(config);
     let base_content: Element<'a, Message> = match (
         show_right_panel,
@@ -1097,9 +1120,14 @@ pub fn view<'a>(
             .into(),
     };
 
-    let content: Element<'a, Message> = stack![base_content, buttons_overlay]
-        .height(Length::Fill)
-        .into();
+    let content: Element<'a, Message> = if buttons_in_sidebar {
+        base_content
+    } else {
+        stack![base_content, buttons_overlay]
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into()
+    };
 
     let body: Element<'a, Message> =
         if typing::show_row(show_typing, typing_style, has_typing_text) {
@@ -1339,7 +1367,8 @@ impl Query {
                 }
                 super::right_panel::Action::MinimizeHoldStart
                 | super::right_panel::Action::MinimizeHoldCancel
-                | super::right_panel::Action::MinimizeHoldTick(_) => {
+                | super::right_panel::Action::MinimizeHoldTick(_)
+                | super::right_panel::Action::WindowControlsHovered(_) => {
                     (Task::none(), None)
                 }
                 super::right_panel::Action::MaximizeWindow => {

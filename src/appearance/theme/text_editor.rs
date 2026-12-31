@@ -48,6 +48,7 @@ pub fn primary(theme: &Theme, status: Status) -> Style {
     }
 }
 
+#[allow(dead_code)]
 pub fn error(theme: &Theme, status: Status) -> Style {
     let primary = primary(theme, status);
 
@@ -64,6 +65,7 @@ pub fn error(theme: &Theme, status: Status) -> Style {
     }
 }
 
+#[allow(dead_code)]
 pub fn warning(theme: &Theme, status: Status) -> Style {
     let primary = primary(theme, status);
 

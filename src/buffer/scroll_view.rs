@@ -417,7 +417,7 @@ pub fn view<'a>(
     visible_for_source: Option<impl Fn(&Preview, &message::Source) -> bool>,
     _chathistory_state: Option<ChathistoryState>,
     reserved_bottom_padding: f32,
-    right_panel_hidden: bool,
+    _right_panel_hidden: bool,
     config: &'a Config,
     _theme: &'a Theme,
     formatter: impl LayoutMessage<'a> + 'a,
@@ -761,21 +761,9 @@ pub fn view<'a>(
             }
         });
 
-    let buttons_zone_width = if right_panel_hidden {
-        config
-            .buffer
-            .channel
-            .nicklist
-            .width
-            .unwrap_or(super::right_panel::PANEL_WIDTH)
-            .max(super::right_panel::PANEL_WIDTH)
-    } else {
-        0.0
-    };
-
     let message_rows = |last_date: Option<Date>,
                         messages: &[&'a data::MessageDisplay],
-                        is_first_segment: bool| {
+                        _is_first_segment: bool| {
         // 1. Formateamos cada mensaje visible individualmente detectando consecutivos
         let formatted_items: Vec<(
             &'a data::MessageDisplay,
@@ -914,8 +902,14 @@ pub fn view<'a>(
             .flatten()
             .collect();
 
-        // 2. En modo Top (solo fuera de Terminal Mode), agrupamos los mensajes consecutivos en una burbuja
-        if !terminal && config.buffer.nickname.alignment.is_top() {
+        // 2. En modo Top (solo fuera de Terminal Mode), agrupamos los mensajes consecutivos en una burbuja.
+        // El buffer de estatus de servidor (Server) se muestra siempre como texto plano.
+        let plain_server_buffer =
+            matches!(kind_ref, history::KindRef::Server(_));
+        if !terminal
+            && config.buffer.nickname.alignment.is_top()
+            && !plain_server_buffer
+        {
             #[derive(Clone, Copy)]
             struct FormatMeta<'m> {
                 hide_timestamp: bool,
@@ -1009,7 +1003,7 @@ pub fn view<'a>(
             groups
                 .into_iter()
                 .enumerate()
-                .map(|(idx, (first_msg, last_msg, total_msg_lines, items))| {
+                .map(|(_idx, (first_msg, last_msg, total_msg_lines, items))| {
                     let is_action_msg = matches!(
                         first_msg.inner.source,
                         message::Source::Action(_)
@@ -1393,30 +1387,7 @@ let bubble = container(bubble_body)
                         )
                         .width(Length::Shrink);
 
-                        let font_px = config
-                            .font
-                            .size
-                            .map_or(theme::TEXT_SIZE, f32::from);
-                        let est_width =
-                            (total_msg_lines as f32 * (font_px * 8.0) + 95.0)
-                                .min(max_bubble_width);
-                        let overlaps_buttons = right_panel_hidden
-                            && (is_ours
-                                || is_action_msg
-                                || est_width
-                                    > (state.pane_size.width
-                                        - buttons_zone_width
-                                        - 16.0)
-                                        .max(0.0));
-
-                   let top_pad = if is_first_segment
-                       && idx == 0
-                       && overlaps_buttons
-                   {
-                       48.0
-                   } else {
-                       8.0
-                   };
+                        let top_pad = if terminal { 2.0 } else { 8.0 };
 
                         let el = container(protected)
                             .width(Length::Fill)
@@ -1429,14 +1400,10 @@ let bubble = container(bubble_body)
                             } else {
                                 iced::alignment::Horizontal::Left
                             })
-                            .padding(padding::top(if terminal {
-                                2.0
-                            } else {
-                                top_pad
-                            }))
+                            .padding(padding::top(top_pad))
                             .into();
 
-                        (el, overlaps_buttons, top_pad)
+                        (el, false, top_pad)
                     } else {
                         (
                             iced::widget::Column::with_children(
@@ -1526,11 +1493,7 @@ let bubble = container(bubble_body)
                     };
                     Some(keyed::message(
                         message,
-                        hide_if_clipped_top(
-                            element,
-                            right_panel_hidden && !terminal,
-                            0.0,
-                        ),
+                        hide_if_clipped_top(element, false, 0.0),
                     ))
                 })
                 .collect()

@@ -1198,12 +1198,19 @@ impl Buffer {
         channels_context: &'a dyn context_menu::ChannelsContext,
         nicklist_auto_hide: bool,
         buffer_history: &'a std::collections::VecDeque<buffer::Upstream>,
+        buttons_in_sidebar: bool,
     ) -> Element<'a, Message> {
         match self {
-            Buffer::Empty(state) => {
-                empty::view(state, clients, models, config, sidebar, theme)
-                    .map(Message::Empty)
-            }
+            Buffer::Empty(state) => empty::view(
+                state,
+                clients,
+                models,
+                config,
+                sidebar,
+                theme,
+                buttons_in_sidebar,
+            )
+            .map(Message::Empty),
             Buffer::Channel(state) => channel::view(
                 state,
                 typing_animation,
@@ -1219,6 +1226,7 @@ impl Buffer {
                 channels_context,
                 nicklist_auto_hide,
                 buffer_history,
+                buttons_in_sidebar,
             )
             .map(Message::Channel),
             Buffer::Server(state) => server::view(
@@ -1232,6 +1240,7 @@ impl Buffer {
                 sidebar,
                 channels_context,
                 buffer_history,
+                buttons_in_sidebar,
             )
             .map(Message::Server),
             Buffer::Query(state) => query::view(
@@ -1248,6 +1257,7 @@ impl Buffer {
                 channels_context,
                 nicklist_auto_hide,
                 buffer_history,
+                buttons_in_sidebar,
             )
             .map(Message::Query),
 

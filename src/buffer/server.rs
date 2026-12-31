@@ -103,6 +103,7 @@ pub fn view<'a>(
     sidebar: &'a crate::screen::dashboard::sidebar::Sidebar,
     channels_context: &'a dyn context_menu::ChannelsContext,
     buffer_history: &'a std::collections::VecDeque<buffer::Upstream>,
+    buttons_in_sidebar: bool,
 ) -> Element<'a, Message> {
     let chantypes = clients.get_server_chantypes_or_default(&state.server);
     let prefix = clients.get_server_prefix_or_default(&state.server);
@@ -442,6 +443,7 @@ pub fn view<'a>(
     let panel = super::right_panel::view(
         &state.right_panel,
         false,
+        buttons_in_sidebar,
         show_text_input,
         super::right_panel::ActiveContext::Server {
             server: &state.server,
@@ -591,6 +593,7 @@ pub fn view<'a>(
     let buttons_overlay: Element<'a, Message> = super::right_panel::view(
         &state.right_panel,
         true,
+        buttons_in_sidebar,
         show_text_input,
         super::right_panel::ActiveContext::Server {
             server: &state.server,
@@ -605,6 +608,24 @@ pub fn view<'a>(
     .map(Message::RightPanel);
 
     let panel_side = crate::screen::dashboard::load_panel_side();
+    let buttons_visible = !matches!(
+        crate::screen::dashboard::load_graphical_buttons_mode(),
+        crate::screen::dashboard::ZoneMode::Off
+    );
+    let reserve_chat_header = !buttons_in_sidebar && buttons_visible;
+    let chat_area: Element<'a, Message> = if reserve_chat_header {
+        container(chat_area)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .padding(padding::top(
+                crate::buffer::right_panel::window_controls_overlay_height(
+                    config,
+                ),
+            ))
+            .into()
+    } else {
+        chat_area
+    };
     let subview_pw = sidebar.effective_right_panel_width(config);
     let base_main_area: Element<'a, Message> = match (
         show_right_panel,
@@ -637,10 +658,14 @@ pub fn view<'a>(
             .into(),
     };
 
-    let main_area: Element<'a, Message> =
+    let main_area: Element<'a, Message> = if buttons_in_sidebar {
+        base_main_area
+    } else {
         iced::widget::stack![base_main_area, buttons_overlay]
+            .width(Length::Fill)
             .height(Length::Fill)
-            .into();
+            .into()
+    };
 
     let scrollable = column![main_area, text_input].height(Length::Fill);
 
@@ -820,7 +845,8 @@ impl Server {
                 }
                 super::right_panel::Action::MinimizeHoldStart
                 | super::right_panel::Action::MinimizeHoldCancel
-                | super::right_panel::Action::MinimizeHoldTick(_) => {
+                | super::right_panel::Action::MinimizeHoldTick(_)
+                | super::right_panel::Action::WindowControlsHovered(_) => {
                     (Task::none(), None)
                 }
                 super::right_panel::Action::MaximizeWindow => {
